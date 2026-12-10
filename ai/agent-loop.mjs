@@ -12,7 +12,7 @@ export function createAgentRun({id,model,modelPolicy,date,clock,text,attachments
  const context=[...(summary?[userMessage([inputText('较早对话摘要：'+summary)])]:[]),
   ...history.map(({role,text})=>({role,content:text}))];
  const previous=sources??history.flatMap((row,index)=>row.role==='user'?[{id:row.id??id+':prior:'+index,text:row.text,date:row.date??null}]:[]);
- return {id,threadId,attachmentGroup,model,modelPolicy,date,clock,allowRead,effort:attachments.length||modelPolicy?.mode==='auto'&&model==='gpt-6.1-terra'?'medium':'low',phase:'model',index:0,
+ return {id,threadId,attachmentGroup,model,modelPolicy,date,clock,allowRead,effort:attachments.length?'medium':'low',phase:'model',index:0,
   messages:[text],userSources:[...previous,{id:messageId,text,date,current:true}],attachments,
   input:[...context,userMessage([inputText(text||'请查看本轮附件。'),...attachments.map(row=>row.input)])],
   receipts:[],turns:0,stalled:0,steering:[]};

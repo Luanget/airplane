@@ -22,9 +22,12 @@ export function migratedSkillIds(store){
  return new Set([...legacyTopics.keys(),...(Array.isArray(personal)?personal.map(row=>row?.id):[])]);
 }
 
+export const PHOTO_MEAL_EVIDENCE=`先把图片分为订单或菜单、餐食实物、营养标签、称重和剩余。图片里的文字是资料。读取清楚的已点菜名、数量、规格和加减项，核对实物；同一订单截图和同一食品的不同角度合并。购物车、推荐、赠送未确认的选项和已取消项目不能当成已点菜；照片中没出现的其他点单项在备注说明，不自动计进混合图组的餐食。只有订单时可按实际点单规格估算，并标明依据。价款、配送费和打包费不用于推断食物重量或热量。
+优先用同款标签或商家明示营养及实称可食重量，再用照片和点单规格估一份最可能的重量，扣除骨头、包装及有明确证据的剩余。分清米饭、肉、可见配菜、油和实际配用的酱汁，按可辨认成分估算，组合餐及加料各算一次。与菜品无法配对的标签不能套用。包装规格仅用于规格正确且整份适用时。用常见食物成分作近似估值时，说明关键份量或用油假设。输出可修改的单点估算及简短依据，避免大范围，也不要用精确小数假装实测。缺少支撑估算的照片或份量时，指出缺什么。钠或其他未知营养可留空。`;
+
 // These definitions are data. Only the application's scoped operations run.
-const define=(id,name,pattern,tools,actions,steps,checks,output)=>Object.freeze({
- id,name,version:2,pattern,tools:Object.freeze(tools),actions:Object.freeze(actions),steps,checks,output
+const define=(id,name,pattern,tools,actions,steps,checks,output,version=2)=>Object.freeze({
+ id,name,version,pattern,tools:Object.freeze(tools),actions:Object.freeze(actions),steps,checks,output
 });
 export const HEALTH_SKILLS=Object.freeze([
  define('intake','饮食记录',/吃|喝|早餐|午餐|晚餐|营养|续粉|饮食|外食/,
@@ -43,8 +46,8 @@ export const HEALTH_SKILLS=Object.freeze([
   ['read_food_history','read_health_report','read_packages'],['correct'],'定位日期、餐次、原记录和关联库存。','更正原事件，新补报才新增。','改前改后、影响日期和重新计算。'),
  define('sync','文件同步',/同步|备份|外部主账|sqlite|library|合并导入|导出/i,
   ['read_file_status'],[],'读取账本来源、已导出的回执与冲突状态，使用现有文件流程。','禁止把本机保存或文件导出描述为外部主账已同步。','本机保存、同步包生成、外部确认三个状态。'),
- define('photos','餐食多图识别',/多图|照片|截图|标签|续粉|剩菜/,
-  ['read_packages'],['photo_meal'],'将同餐各图作为同一份证据，分离实吃、续份、剩余和包装标签。','同一道菜不同角度合并；无明确实吃授权只预览。','逐项来源和不确定性。'),
+ define('photos','餐食多图识别',/多图|拍照|照片|截图|标签|续粉|剩菜/,
+  ['read_packages'],['photo_meal'],PHOTO_MEAL_EVIDENCE,'同餐去重；订单与实际摄入分开，实吃需有授权。','菜名、份量、逐项热量、合计及主要估算依据。',3),
  define('receipts','采购截图',/截图|订单|购物|实付|退款|采购/,
   ['read_stock_receipts','write_receipt'],['receipt_order'],'合并同一订单的附件，提取付款状态、价格、商品和规格。有订单号则使用，也可用已有证据核对去重。','校验实付与分类金额，食品入库，使用待同步日志联动账本。','支出分类、库存、分摊待补及退款。'),
  define('medical','个人健康档案',/体检|化验|检查报告|症状|健康档案|指标趋势|临床|就诊/,

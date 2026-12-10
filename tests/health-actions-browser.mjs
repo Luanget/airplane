@@ -67,7 +67,7 @@ try{
   if(input.text===photoText){
    assert.equal(body.input[0].content.filter(row=>row.type==='input_image').length,3);
    assert.match(body.instructions,/同一菜不同角度/);
-   assert.match(input.activeSkills??body.instructions,/photos v2/);
+   assert.match(input.activeSkills??body.instructions,/photos v3.*可修改的单点估算/s);
    result={mode:'photo_meal',date:null,result:photoPlan};
   }else if(['','识别购物截图，食品入库',conversation,'补充购买付款截图','测试购物车','登记退款','确认顺序'].includes(input.text)){
    const order=orderReceipt(input.date);
@@ -78,7 +78,7 @@ try{
    if(input.text==='识别购物截图，食品入库'){
     assert.equal(images.length,2);
     assert.equal(body.tools,undefined);
-    assert.equal(body.model,'gpt-6.1-terra');
+    assert.equal(body.model,'gpt-6.2-sol');
     plan={steps:[receiptStep({...order,images:[1,2],orderNo:'SYNTH-BROWSER-MIX'})]};
    }else if(input.text===conversation){
     assert.equal(images.length,2);

@@ -461,38 +461,68 @@ try{
  await context.close();
  console.log('PASS streamed Markdown keeps DOM and scroll, resumes after reload, renders restored archive, blocks injection, and saves full notes with visible purchase details');
  const photoContext=await createContext(390,'light'),photoPage=await photoContext.newPage();
- let photoRequests=0;
+ const photoRequests=[];
  await photoContext.route('https://api.openai.com/v1/responses',async route=>{
   const headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Headers':'authorization,content-type'};
   if(route.request().method()==='OPTIONS'){await route.fulfill({status:204,headers});return;}
   const input=route.request().postDataJSON();
   assert.equal(input.text.format.name,'photo_meal_estimate');
-  assert.deepEqual(input.input.map(message=>message.content.map(part=>part.type)),[['input_image']]);
+  assert.equal(input.model,'gpt-6.2-sol');
+  assert.equal(input.reasoning.effort,'medium');
+  assert.match(input.instructions,/可修改的单点估算/);
+  assert.match(input.instructions,/合成偏好：说明酱汁用量/);
+  assert.equal(input.input.length,1);
+  const parts=input.input[0].content;
+  const images=parts.filter(part=>part.type==='input_image');
+  assert.deepEqual(parts.filter(part=>part.type==='input_text').map(part=>part.text),
+   images.map((_,index)=>'图片 '+(index+1)));
+  assert.ok(images.every(part=>part.detail==='high'));
   assert.equal(input.tools,undefined);
-  photoRequests++;
+  assert.equal(input.store,false);
+  photoRequests.push(images.length);
   await route.fulfill({headers,json:{status:'completed',output:[{type:'message',content:[{type:'output_text',
-   text:JSON.stringify({name:'合成餐食',note:'酱汁份量未知',kcal:480,protein:26,carbs:42,fat:18,sodium:null})}]}]}});
+   text:JSON.stringify({name:'合成鸡肉饭',note:'按照片估计酱汁用量',
+    order:{merchant:'合成餐饮店',dishes:['鸡肉饭（少饭）']},
+    items:[
+     {name:'米饭',amount:150,unit:'g',basisAmount:100,source:'label',images:[1],
+      nutrients:{kcal:130,protein:3,carbs:28,fat:.3,sodium:9}},
+     {name:'鸡肉和酱汁',amount:1,unit:'份',basisAmount:1,source:'estimate',images:[images.length],
+      nutrients:{kcal:285,protein:23,carbs:3,fat:18,sodium:null}}
+    ]})}]}]}});
  });
  await photoPage.goto(origin+'/health/');
  await photoPage.waitForFunction(()=>typeof document.querySelector('#quick-meal-photo')?.onchange==='function');
- await photoPage.evaluate(async()=>{await (await import('/ai/keys.mjs')).importKey('sk-synthetic-health-photo-only');});
+ const orderImage=await photoPage.evaluate(async()=>{
+  await (await import('/ai/keys.mjs')).importKey('sk-synthetic-health-photo-only');
+  const {SKILLS_KEY}=await import('/ai/skills.mjs');
+  localStorage.setItem(SKILLS_KEY,JSON.stringify({overrides:{photos:{steps:'合成偏好：说明酱汁用量'}}}));
+  const canvas=document.createElement('canvas');
+  const ctx=canvas.getContext('2d');ctx.fillStyle='#efe9db';ctx.fillRect(0,0,canvas.width,canvas.height);
+  return canvas.toDataURL('image/png').split(',')[1];
+ });
  const quick=photoPage.locator('#quick-meal-photo'),sheet=photoPage.locator('#quick-photo-sheet');
- const takePhoto=async()=>{
-  await quick.setInputFiles({name:'合成餐食.png',mimeType:'image/png',buffer:image});
-  await sheet.getByRole('button',{name:'确认已吃并记录',exact:true}).waitFor();
- };
+ const order={name:'合成订单截图.png',mimeType:'image/png',buffer:Buffer.from(orderImage,'base64')};
+ const food={name:'合成餐食.png',mimeType:'image/png',buffer:image};
+ const photoResult=()=>sheet.getByRole('button',{name:'确认已吃并记录',exact:true}).waitFor();
  const ledger=()=>photoPage.evaluate(async()=>{
   const {readState}=await import('/health/storage.mjs'),state=await readState();
   return {foods:state.local.foods,moves:state.local.stockMoves.length};
  });
  const before=await ledger();
- await takePhoto();
+ await quick.setInputFiles([order,food]);await photoResult();
+ assert.equal(await sheet.locator('[name=kcal]').inputValue(),'480');
+ await sheet.getByText('识别到的菜品和估算依据',{exact:true}).click();
+ await sheet.getByText(/合成餐饮店.*鸡肉饭（少饭）/).waitFor();
+ await sheet.getByText(/米饭.*150 g.*195 kcal/).waitFor();
  await screenshot(photoPage,'08-health-photo-estimate');
  assert.deepEqual(await ledger(),before);
  await sheet.getByRole('button',{name:'没吃',exact:true}).click();
  await sheet.waitFor({state:'hidden'});
  assert.deepEqual(await ledger(),before);
- await takePhoto();
+ await quick.setInputFiles(order);await photoResult();
+ await sheet.getByLabel('补照片',{exact:true}).setInputFiles([food,{...order,name:'重复订单截图.png'}]);
+ await sheet.getByText('依据 2 张照片',{exact:true}).waitFor();
+ await photoResult();
  await sheet.locator('[name=kcal]').fill('420');
  await sheet.getByRole('button',{name:'确认已吃并记录',exact:true}).click();
  await sheet.waitFor({state:'hidden'});
@@ -501,9 +531,9 @@ try{
  assert.equal(after.foods.at(-1).nutrition.kcal,420);
  assert.equal(after.foods.at(-1).nutrition.sodium,null);
  assert.equal(after.moves,before.moves);
- assert.equal(photoRequests,2);
+ assert.deepEqual(photoRequests,[2,1,2]);
  await photoContext.close();
- console.log('PASS health photo sends only the image; manual confirmation saves one editable calorie estimate; dismissal changes no data');
+ console.log('PASS multi-photo order and food evidence on Sol, exact image deduplication on supplement, estimated total and manual ledger confirmation');
 }finally{
  await browser?.close();
  await new Promise(resolve=>server.close(resolve));

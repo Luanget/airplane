@@ -15,13 +15,14 @@ const mf=new Miniflare(convertV4MiniflareOptions({
   compatibilityDate:'2026-05-01',
   modules:['worker/index.mjs','ai/responses.mjs','ai/medical-response.mjs','health/contract.mjs'].map(path=>({type:'ESModule',path,contents:readFileSync(path,'utf8')})),
   bindings:{ALLOWED_ORIGINS:origin,AI_USERS:JSON.stringify([a.id,b.id]),OPENAI_API_KEY:'synthetic',AI_MAX_OUTPUT_TOKENS:'4096',
-    USER_RPM:'1',USER_MONTHLY_CALLS:'1',MONTHLY_BUDGET_CENTS:'11',TOTAL_BUDGET_CENTS:'11'},
+    USER_RPM:'1',USER_MONTHLY_CALLS:'1',MONTHLY_BUDGET_CENTS:'215',TOTAL_BUDGET_CENTS:'215'},
   durableObjects:{QUOTA:{className:'Quota',useSQLite:true}},
   outboundService:async req=>{
     assert.equal(req.url,'https://api.openai.com/v1/responses');
     assert.equal(req.headers.get('authorization'),'Bearer synthetic');
     const payload=await req.json();
-    assert.equal(payload.model,'gpt-6-luna');
+    assert.equal(payload.model,'gpt-6.2-sol');
+    assert.equal(payload.reasoning.effort,'low');
     assert.equal(payload.max_output_tokens,4096);
     calls++;
     await new Promise(ok=>setTimeout(ok,100));
@@ -43,6 +44,6 @@ try {
   assert.equal((await send(loser.bearer)).status,200);
   const {calls:count,billableMicros}=await (await mf.dispatchFetch('http://127.0.0.1/api/usage',
     {headers:{Origin:origin,Authorization:'Bearer '+winner.bearer}})).json();
-  assert.equal(count,1); assert.equal(billableMicros,20);
+  assert.equal(count,1); assert.equal(billableMicros,400);
   console.log('PASS Workerd allowlist, concurrent aggregate holds, per-user quota and metered settlement');
 } finally { await mf.dispose(); }

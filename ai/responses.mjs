@@ -6,7 +6,7 @@ export const CHAT_MODELS=[
  {id:'gpt-6.1-terra',name:'Terra',title:'GPT-6.1 Terra',effort:'none'},
  {id:'gpt-6.2-sol',name:'Sol',title:'GPT-6.2 Sol',effort:'low'}
 ];
-export const MODEL = CHAT_MODELS[0].id;
+export const MODEL = 'gpt-6.2-sol';
 export const OPENAI_URL = 'https://api.openai.com/v1/responses';
 const financeInstructions = `收支记账：输出一笔人民币收支供用户核对。
 只提取用户明确已经发生的收支与金额，金额必须来源于原文。按提供的今天日期理解昨天等相对日期，未给日期按今天。

@@ -2,8 +2,7 @@ import {healthSteps} from '../health/contract.mjs';
 import {freshData,readFinance} from '../finance-storage.mjs';
 import {validDate,addDays} from '../health/core.mjs';
 import {chooseFinanceCategory} from './finance.mjs';
-import {CHAT_MODELS} from './responses.mjs';
-import {manualChatModel} from './models.mjs';
+import {readChatModel} from './models.mjs';
 
 const finance=/余额|收入|支出|花了|消费|报销|(?:财务|银行|账户|信用卡).{0,12}(?:账|钱|交易)|预算|账单|账本|(?:记|付|花|报销).{0,10}\d+(?:\.\d+)?\s*(?:元|块)/;
 const purchase=/截图|订单|采购|退款|实付|购物车|付款|配送费/;
@@ -39,7 +38,7 @@ export const separateAttachmentRequests=text=>
  /逐张|每张|独立识别|分别(?:处理|记|入账|识别)/.test(text)&&!/同一|同个|合计|不重复|只记一次|续粉/.test(text);
 // Only the demo and pre-native checkpoints use these request profiles.
 export function routeAgent(store,{text='',photos=0,medical=null,allowRead=true,legacy=false,today}={}){
- const own=manualChatModel(store);
+ const model=readChatModel(store);
  const isHealth=healthMode.test(text),isFinance=finance.test(text);
  const isReceipt=purchase.test(text)&&Boolean(photos);
  const mixed=(isHealth&&(isFinance||isReceipt)&&action.test(text))||
@@ -57,7 +56,6 @@ export function routeAgent(store,{text='',photos=0,medical=null,allowRead=true,l
    else if(isHealth&&!isFinance&&action.test(text))profile='health';
   }
  }
- const model=own??CHAT_MODELS[mixed&&!decomposed?2:photos||medical==='extract'?1:0];
  return {profile,model:model.id,decomposed};
 }
 

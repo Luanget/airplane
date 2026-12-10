@@ -370,7 +370,7 @@ export function mountAgentChat({book,journal,workspace,composer,review,stop,retr
     const id=crypto.randomUUID();
     const {files,group}=identifyAttachments(attachments,'media:'+id),date=localDate();
     if(group)await journal.saveRun({id:group.id,attachments:files});
-    await journal.saveRun({id,messageId:id,...planNativeModel(workspace.finance,{text,attachments:files}),text,date,clock:localClock(),attachments:files,attachmentGroup:group,
+    await journal.saveRun({id,messageId:id,...planNativeModel(workspace.finance),text,date,clock:localClock(),attachments:files,attachmentGroup:group,
      allowRead:composer.elements.allowRead.checked});
     book.enqueueAgent({id,label,messageId:id,date,attachmentGroup:group});
     showQueue();

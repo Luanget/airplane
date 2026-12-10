@@ -35,20 +35,20 @@ function forecastPlan(state,items,date){
  });
 }
 const actions = {eat:'已吃',plan:'计划',add:'入库',remove:'出库',label:'保存标签'};
-export async function jpeg(file) {
+export async function jpeg(file,{edge=1024,quality=.76,limit=720000}={}) {
   if (!file || !file.type.startsWith('image/') || file.size > 16*1024*1024) throw Error('请选择 16 MB 以内的照片');
   const url = URL.createObjectURL(file), img = new Image();
   try {
     img.src = url;
     await img.decode();
-    const scale = Math.min(1,1024/Math.max(img.naturalWidth,img.naturalHeight));
+    const scale = Math.min(1,edge/Math.max(img.naturalWidth,img.naturalHeight));
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1,Math.round(img.naturalWidth*scale));
     canvas.height = Math.max(1,Math.round(img.naturalHeight*scale));
     const ctx = canvas.getContext('2d');
     ctx.fillStyle='#fff'; ctx.fillRect(0,0,canvas.width,canvas.height); ctx.drawImage(img,0,0,canvas.width,canvas.height);
-    const data = canvas.toDataURL('image/jpeg',0.76);
-    if (data.length>720000) throw Error('图片仍过大，请裁剪后重选');
+    const data = canvas.toDataURL('image/jpeg',quality);
+    if (data.length>limit) throw Error('图片仍过大，请裁剪后重选');
     return data;
   } finally { URL.revokeObjectURL(url); }
 }

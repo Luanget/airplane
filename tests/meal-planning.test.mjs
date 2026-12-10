@@ -160,11 +160,11 @@ test('stock feasibility is separate from nutrition targets and evidence-based co
 
 test('default is explicitly Terra and the selected model always takes precedence',()=>{
  const store=memoryStore();
- assert.equal(readChatModel(store).name,'Terra');
+ assert.equal(readChatModel(store).name,'Sol');
  for(const [id,name] of [['gpt-6-luna','Luna'],['gpt-6.2-sol','Sol'],['gpt-6.1-terra','Terra']]){
   saveChatModel(store,id);assert.equal(readChatModel(store).name,name);
  }
- saveChatModel(store,'auto');assert.equal(readChatModel(store).name,'Terra');
+ saveChatModel(store,'auto');assert.equal(readChatModel(store).name,'Sol');
 });
 
 test('plans count recorded pure vegetables and account for mushrooms separately',()=>{

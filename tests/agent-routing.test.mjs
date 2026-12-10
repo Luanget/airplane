@@ -30,18 +30,18 @@ test('route local deterministic writes and current reads, avoid ambiguous or una
   assert.equal(route(text),null,text);
  assert.equal(localAgentCommand({finance},{...options,allowRead:false,text:'记晨重72.4kg'}),null);
 });
-test('automatic tier selection and explicit override apply to ordinary, visual and medical turns',()=>{
+test('automatic Sol selection and explicit override apply to ordinary, visual and medical turns',()=>{
  const finance=makeStore(),choose=(text,extra)=>routeAgent(finance,{text,...extra});
- assert.equal(choose('我晚餐吃了两盘菜').model,'gpt-6-luna');
+ assert.equal(choose('我晚餐吃了两盘菜').model,'gpt-6.2-sol');
  assert.equal(choose('识别订单截图',{photos:1}).profile,'receipt');
- assert.equal(choose('识别订单截图',{photos:1}).model,'gpt-6.1-terra');
- assert.equal(choose('晨重72.4kg，识别购物截图，食品入库，再安排晚餐',{photos:1,today:day}).model,'gpt-6.1-terra');
+ assert.equal(choose('识别订单截图',{photos:1}).model,'gpt-6.2-sol');
+ assert.equal(choose('晨重72.4kg，识别购物截图，食品入库，再安排晚餐',{photos:1,today:day}).model,'gpt-6.2-sol');
  assert.equal(choose('记录晨重并分析整月收支结构，比较营养与消费变化',{photos:0,today:day}).model,'gpt-6.2-sol');
- assert.equal(choose('提取指标',{medical:'extract',photos:1}).model,'gpt-6.1-terra');
+ assert.equal(choose('提取指标',{medical:'extract',photos:1}).model,'gpt-6.2-sol');
  saveChatModel(finance,'gpt-6-luna');
  assert.equal(choose('识别订单截图',{photos:1}).model,'gpt-6-luna');
  saveChatModel(finance,'auto');
- assert.equal(choose('识别订单截图',{photos:1}).model,'gpt-6.1-terra');
+ assert.equal(choose('识别订单截图',{photos:1}).model,'gpt-6.2-sol');
 });
 test('receipt schemas cache the same static instructions and reject an unoffered read',()=>{
  const finance=makeStore(),catalog=skillCatalog(finance),photo='data:image/jpeg;base64,/9j/AAAA';

@@ -234,3 +234,10 @@ body[data-module="health"] [data-shell] .quick-photo input { position:absolute; 
 .photo-meal-sheet { padding:0 4px; }
 .photo-meal-sheet > output { display:block; margin-bottom:10px; color:var(--muted); font-size:13px; overflow-wrap:anywhere; }
 .photo-meal-fields { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px; }
+
+.photo-input-row { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:13px }
+body[data-module="health"] [data-shell] label.photo-more { display:inline-flex; align-items:center; min-height:36px; color:var(--green) }
+body[data-module="health"] [data-shell] .photo-more input { position:absolute; inset:0; margin:0; padding:0; min-height:0; height:100%; opacity:0; cursor:pointer }
+.photo-estimate-details { color:var(--muted); font-size:13px; line-height:1.5; overflow-wrap:anywhere }
+.photo-estimate-details summary { cursor:pointer; padding-block:4px }
+.photo-estimate-details p,.photo-estimate-details ul { margin:4px 0 }

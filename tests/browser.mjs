@@ -429,7 +429,7 @@ try {
   const batchText='盘点合成新食品为 90g，补记 43 元午餐，再查更新后的库存';
   let resumeAttempts=0;
   let firstPhotoAttempts=0,compactions=0;
-  let expectedModel='gpt-6-luna';
+  let expectedModel='gpt-6.2-sol';
   let releaseDelayed,markDelayed;
   const delayedStarted=new Promise(resolve=>{markDelayed=resolve;});
   const aiIcon=await page.locator('.topbar-actions [data-open-ai] svg').innerHTML();
@@ -439,8 +439,7 @@ try {
     if(route.request().method()==='OPTIONS'){await route.fulfill({status:204,headers});return;}
     assert.equal(route.request().headers().authorization,'Bearer '+testKey);
     const body=route.request().postDataJSON(),content=body.input[0].content;
-    const visual=content.some(row=>row.type==='input_image'||row.type==='input_file');
-    assert.equal(body.model,expectedModel==='gpt-6-luna'&&visual?'gpt-6.1-terra':expectedModel);
+    assert.equal(body.model,expectedModel);
     assert.equal(body.reasoning.effort,body.model==='gpt-6.2-sol'?'low':'none');
     assert.equal(body.store,false);assert.equal(body.stream,true);assert.equal(body.text.format.strict,true);
     const input=JSON.parse(content[0].text);
@@ -792,7 +791,7 @@ try {
   const modelPanel=assistantSettings.locator('#assistant-model-panel');
   await modelPanel.getByText('模型',{exact:true}).click();
   assert.equal(await modelPanel.getByRole('button',{name:'自动',exact:true}).getAttribute('aria-pressed'),'true');
-  await modelPanel.getByText('自动 · Luna / Terra',{exact:true}).waitFor();
+  await modelPanel.getByText('自动 · Sol',{exact:true}).waitFor();
   assert.equal(await assistantSettings.getByRole('link',{name:/API 余额|用量明细/}).count(),0);
   await modelPanel.getByRole('button',{name:'Terra',exact:true}).click();
   expectedModel='gpt-6.1-terra';

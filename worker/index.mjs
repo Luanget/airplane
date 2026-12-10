@@ -1,5 +1,5 @@
 import {validInput} from '../health/contract.mjs';
-import {modelRequest,parseResult,OPENAI_URL} from '../ai/responses.mjs';
+import {modelRequest,parseResult,OPENAI_URL,MODEL,CHAT_MODELS} from '../ai/responses.mjs';
 
 const answer = (status, data, headers={}) => Response.json(data,{status,headers:{'Cache-Control':'no-store',...headers}});
 const error = (status,message) => answer(status,{error:message});
@@ -21,12 +21,13 @@ async function readJson(request) {
 const MODELS={
  'gpt-6-luna':{input:0.1,output:0.5},
  'gpt-6.1-terra':{input:1,output:5},
+ 'gpt-6.2-sol':{input:2,output:10},
 };
 const maxInput=1050000;
 function config(env){
- const model=env.AI_MODEL||'gpt-6-luna', price=Object.hasOwn(MODELS,model)?MODELS[model]:null;
+ const model=env.AI_MODEL||MODEL, price=Object.hasOwn(MODELS,model)?MODELS[model]:null;
  const maxOutput=positive(env.AI_MAX_OUTPUT_TOKENS);
- const effort=env.AI_REASONING||'none';
+ const effort=env.AI_REASONING||CHAT_MODELS.find(row=>row.id===model)?.effort;
  if(!price||maxOutput>16384||!['none','low','medium'].includes(effort))throw Error('模型配置无效');
  return {model,price,maxOutput,effort,reserveCost:Math.ceil(maxInput*price.input+maxOutput*price.output)};
 }

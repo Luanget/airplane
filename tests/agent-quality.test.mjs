@@ -20,22 +20,23 @@ const portion=(foodId,meal,amount,extras={})=>({foodId,date:tomorrow,meal,amount
 const writeHabit=(memory,text,extra={})=>memory.learnHabit({name:'鸡胸餐次',text,evidence:text,kind:'habit',
  source:{kind:'user_message',id:'meal-user'},constraint:{kind:'food_meal_limit',food:'鸡胸',maxMeals:1},...extra},text);
 
-test('mode selection respects manual settings and escalates with the previous tool result intact',()=>{
+test('automatic Sol respects manual choices and keeps tool results when continuing an older run',()=>{
  const finance=local(),seed=planNativeModel(finance,{text:'帮我记录晨重72.4kg'});
- assert.equal(seed.model,'gpt-6-luna');
- assert.equal(planNativeModel(finance,{text:'安排明天午晚餐'}).model,'gpt-6.1-terra');
- assert.equal(planNativeModel(finance,{text:'记录晨重72.4kg',attachments:[{}]}).model,'gpt-6.1-terra');
- const run=createAgentRun({...seed,date:today,id:'route-1',text:'记录晨重72.4kg'});
+ assert.equal(seed.model,'gpt-6.2-sol');
+ assert.equal(planNativeModel(finance,{text:'安排明天午晚餐'}).model,'gpt-6.2-sol');
+ assert.equal(planNativeModel(finance,{text:'记录晨重72.4kg',attachments:[{}]}).model,'gpt-6.2-sol');
+ const run=createAgentRun({...seed,model:'gpt-6-luna',date:today,id:'route-1',text:'记录晨重72.4kg'});
  run.input.push({type:'reasoning',encrypted_content:'luna-reasoning'},
   {type:'function_call',id:'fc_earlier',call_id:'earlier',name:'read_cycle_report',arguments:'{}'},
   {type:'function_call_output',call_id:'earlier',output:JSON.stringify({status:'saved',message:'保存晨重72.4kg'})});
  run.receipts.push({tool:'read_cycle_report',result:{status:'ok'}});
  assert.equal(advanceModelPolicy(run),true);
- assert.equal(run.model,'gpt-6.1-terra');
- run.input.push({type:'reasoning',encrypted_content:'terra-reasoning'});
+ assert.equal(run.model,'gpt-6.2-sol');
+ assert.equal(advanceModelPolicy(run),false);
+ run.input.push({type:'reasoning',encrypted_content:'sol-reasoning'});
  const input=nativeRequest(run,'',[]).input;
  assert.equal(input.some(row=>row.encrypted_content==='luna-reasoning'),false);
- assert.ok(input.some(row=>row.encrypted_content==='terra-reasoning'));
+ assert.ok(input.some(row=>row.encrypted_content==='sol-reasoning'));
  assert.ok(input.every(row=>row.call_id!=='earlier'));
  assert.match(JSON.stringify(input),/保存晨重72.4kg/);
  saveChatModel(finance,'gpt-6-luna');

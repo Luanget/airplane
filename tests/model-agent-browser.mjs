@@ -31,7 +31,7 @@ try{
  const ctx=await browser.newContext({viewport:{width:390,height:650},isMobile:true,hasTouch:true});
  const page=await ctx.newPage();
  page.setDefaultTimeout(10000);
- let requested=0,failed=false,replayRejected=false,release,firstStarted,stockLabel,expectedModel='gpt-6.1-terra';
+ let requested=0,failed=false,replayRejected=false,release,firstStarted,stockLabel,expectedModel='gpt-6.2-sol';
  const waitFirst=new Promise(resolve=>{firstStarted=resolve;});
  const releaseFirst=new Promise(resolve=>{release=resolve;});
  const errors=[];page.on('pageerror',error=>errors.push(error.message));
@@ -164,20 +164,20 @@ try{
  await page.reload();
  await page.getByText('本轮附件 · 1 个',{exact:true}).click();
  await page.getByRole('img',{name:'附件 1',exact:true}).waitFor();
- console.log('PASS visible queue before execution, persisted attachments, steering, default Terra and manual Luna, resumed HTTP 400 without duplicate writes');
+ console.log('PASS visible queue before execution, persisted attachments, steering, default Sol and manual Luna, resumed HTTP 400 without duplicate writes');
 
  await page.evaluate(async()=>{
   (await import('/ai/health-actions.mjs')).setHealthAuto(localStorage,true);
   (await import('/ai/models.mjs')).saveChatModel(localStorage,'auto');
  });
- expectedModel='gpt-6.1-terra';
+ expectedModel='gpt-6.2-sol';
  await say(stockMessage);
  await page.getByText('合成小青菜已入库三份，每份500g，金额未知。',{exact:true}).waitFor();
  const execution=page.locator('.execution-details').last();
  await execution.locator(':scope > summary').click();
  await execution.getByText('receive_inventory · 已保存',{exact:true}).waitFor();
  await execution.getByText(/已发给模型.*本机可用/).waitFor();
- await execution.getByText(/gpt-6.1-terra/).waitFor();
+ await execution.getByText(/gpt-6.2-sol/).waitFor();
  assert.equal(await page.evaluate(()=>{
   const root=document.documentElement;
   return root.scrollWidth<=root.clientWidth+1&&document.querySelector('#assistant-settings').getBoundingClientRect().right<=root.clientWidth;
