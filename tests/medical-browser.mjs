@@ -150,7 +150,7 @@ try {
  await composer.locator('[name=medicalFiles]').setInputFiles(original);
  await say('','发送所选报告识别');
  await log.locator('.chat-bubble').filter({hasText:/新录入 1 项指标/}).last().waitFor();
- await page.waitForFunction(()=>document.querySelector('.chat-composer [type=submit]').textContent==='发送');
+ await composer.getByRole('button',{name:'发送',exact:true}).waitFor();
  assert.equal((await count()).attachments,3);
  const after=await count();
  await composer.locator('[name=medicalFiles]').setInputFiles(original);

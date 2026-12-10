@@ -15,52 +15,44 @@
   <link rel="stylesheet" href="./workspace.css">
 </head>
 <body>
-  <div class="assistant-shell">
+  <div class="assistant-shell" id="airplane-chat">
     <header class="topbar">
-      <div class="brand-row"><span class="brand-mark" data-shell-icon="sparkles"></span><h1>AI 助手</h1></div>
+      <div class="assistant-title">
+        <h1 class="sr-only">AI 助手</h1>
+        <button type="button" class="assistant-thread-trigger" data-toggle-threads aria-expanded="false" aria-controls="assistant-history">
+          <span class="brand-mark" data-shell-icon="sparkles"></span>
+          <span data-thread-title>AI 助手</span>
+          <span class="assistant-thread-arrow" data-shell-icon="chevron"></span>
+        </button>
+      </div>
       <div class="topbar-actions">
+        <button type="button" class="assistant-new-thread" data-new data-shell-icon="compose" aria-label="新对话" title="新对话"></button>
         <a class="icon-button" href="../index.html" data-shell-icon="wallet" aria-label="账本" title="账本"></a>
         <a class="icon-button" href="../health/" data-shell-icon="health" aria-label="健康" title="健康"></a>
         <button type="button" class="icon-button" data-shell-icon="settings" id="assistant-settings" aria-label="打开设置" aria-haspopup="dialog"></button>
       </div>
-    </header>
-    <main class="assistant-workspace" id="airplane-chat">
-      <section class="assistant-conversation card" aria-label="助手对话">
-        <div class="assistant-toolbar">
-          <div class="assistant-toolbar-row">
-            <button type="button" class="assistant-thread-trigger" data-toggle-threads aria-expanded="false" aria-controls="assistant-history">
-              <span class="assistant-thread-icon" data-shell-icon="list"></span>
-              <span data-thread-title>对话记录</span>
-              <span class="assistant-thread-arrow" data-shell-icon="chevron"></span>
-            </button>
-            <button type="button" class="assistant-new-thread" data-new><span data-shell-icon="plus"></span>新对话</button>
-          </div>
-          <section id="assistant-history" class="assistant-history" aria-label="对话记录" hidden>
-            <label class="assistant-history-search" hidden>
-              <span class="sr-only">查找对话</span><input type="search" placeholder="查找对话" maxlength="80">
-            </label>
-            <ul data-thread-list></ul>
-            <p data-thread-empty hidden></p>
-            <div class="assistant-delete-confirmation" data-delete-confirm hidden>
-              <p data-delete-label></p>
-              <div class="chat-actions"><button type="button" class="secondary-button" data-delete-cancel>取消</button><button type="button" class="danger-button" data-delete-apply>确认删除</button></div>
-            </div>
-          </section>
+      <section id="assistant-history" class="assistant-history" aria-label="对话记录" hidden>
+        <label class="assistant-history-search" hidden>
+          <span class="sr-only">查找对话</span><input type="search" placeholder="查找对话" maxlength="80">
+        </label>
+        <ul data-thread-list></ul>
+        <p data-thread-empty hidden></p>
+        <div class="assistant-delete-confirmation" data-delete-confirm hidden>
+          <p data-delete-label></p>
+          <div class="chat-actions"><button type="button" class="secondary-button" data-delete-cancel>取消</button><button type="button" class="danger-button" data-delete-apply>确认删除</button></div>
         </div>
+      </section>
+    </header>
+    <main class="assistant-workspace">
+      <section class="assistant-conversation" aria-label="助手对话">
         <div class="chat-thread">
           <p class="assistant-demo" hidden>演示使用示例账本和预设回复，不消耗 OpenAI 额度。</p>
           <section class="assistant-start">
             <h2>今天想记录什么？</h2>
-            <p>可以用一句话记收支、吃了什么、买了什么或盘点食材。</p>
             <div class="assistant-examples" aria-label="示例">
               <button type="button" class="secondary-button" data-example="昨天吃了什么">查昨天饮食</button>
               <button type="button" class="secondary-button" data-example="查库存和今日支出">查库存和支出</button>
-              <button type="button" class="secondary-button" data-example="按分类看看本月的消费习惯">分析本月消费</button>
               <button type="button" class="secondary-button" data-example="更正昨天的牛奶为 300g，补记今天午餐 28 元，然后按更新后的库存安排晚餐">更正饮食、记账并安排晚餐</button>
-              <button type="button" class="secondary-button" data-example="查一下燕麦，然后盘点为 300 g">盘点库存</button>
-              <button type="button" class="secondary-button" data-example="用库存安排晚餐">安排晚餐</button>
-              <button type="button" class="secondary-button" data-example="午餐花了 28 元">记一笔账</button>
-              <button type="button" class="secondary-button" data-example="我平时晚餐喜欢搭配高蛋白食物">分享晚餐偏好</button>
             </div>
           </section>
           <div class="chat-transcript" role="log" aria-label="对话" aria-live="polite"></div>
@@ -68,24 +60,38 @@
           <form class="card chat-review" aria-label="核对候选" hidden></form>
         </div>
         <form class="chat-composer">
-          <label><span class="sr-only">消息</span><textarea name="text" rows="2" maxlength="1600" placeholder="可以补充日期、数量或金额……"></textarea></label>
-          <div class="chat-actions">
-            <label class="secondary-button chat-attach">添加照片<input name="image" type="file" accept="image/*" multiple></label>
-            <label class="secondary-button chat-attach">体检附件<input name="medicalFiles" type="file" accept=".pdf,image/*" multiple></label>
-            <span data-attachment></span><button type="button" class="text-button" data-remove-photo hidden>移除附件</button>
-            <button type="submit" class="primary-button">发送</button>
+          <div class="composer-progress">
+            <output data-status aria-live="polite"></output>
+            <div class="composer-task-actions">
+              <button type="button" class="text-button" data-stop-request hidden>停止等待</button>
+              <label class="agent-steer" data-agent-steer hidden><input type="checkbox"> 补充当前任务</label>
+              <button type="button" class="text-button" data-retry-request hidden>重试这条消息</button>
+              <button type="button" class="text-button" data-retry-agent-reply hidden>仅重试回复</button>
+              <button type="button" class="text-button" data-request-key hidden>API Key 设置</button>
+              <button type="button" class="text-button" data-restore-review hidden>继续核对上次候选</button>
+              <button type="button" class="text-button" data-retry-follow-up hidden>重试后续请求</button>
+            </div>
           </div>
-          <div class="assistant-permissions">
-            <label class="assistant-query"><input type="checkbox" name="allowRead" checked> 允许本轮查询本机数据</label>
-            <small class="assistant-write-status" data-write-status></small>
+          <div class="composer-attachment" data-attachment-tray hidden>
+            <span data-attachment></span>
+            <button type="button" class="text-button" data-remove-photo>移除附件</button>
           </div>
-          <button type="button" class="text-button" data-request-key hidden>API Key 设置</button>
-          <div class="assistant-request-status"><output data-status aria-live="polite"></output><button type="button" class="text-button" data-stop-request hidden>停止等待</button></div>
-          <button type="button" class="text-button" data-retry-agent-reply hidden>仅重试回复</button>
-          <label class="agent-steer" data-agent-steer hidden><input type="checkbox"> 补充当前任务</label>
-          <button type="button" class="text-button" data-retry-request hidden>重试这条消息</button>
-          <button type="button" class="text-button" data-restore-review hidden>继续核对上次候选</button>
-          <button type="button" class="text-button" data-retry-follow-up hidden>重试后续请求</button>
+          <div class="composer-row">
+            <details class="composer-options" data-composer-options>
+              <summary class="composer-add" aria-label="附件和本轮权限" title="附件和本轮权限" data-shell-icon="plus"></summary>
+              <div class="composer-menu">
+                <label class="chat-attach"><span data-shell-icon="camera"></span>添加照片<input name="image" type="file" accept="image/*" multiple></label>
+                <label class="chat-attach"><span data-shell-icon="list"></span>体检附件<input name="medicalFiles" type="file" accept=".pdf,image/*" multiple></label>
+                <label class="assistant-query"><input type="checkbox" name="allowRead" checked> 允许本轮查询本机数据</label>
+                <small class="assistant-write-status" data-write-status></small>
+              </div>
+            </details>
+            <label class="composer-text">
+              <span class="sr-only">消息</span>
+              <textarea name="text" rows="1" maxlength="1600" placeholder="说点什么…" autocomplete="off"></textarea>
+            </label>
+            <button type="submit" class="composer-send" aria-label="发送" title="发送" data-shell-icon="send"></button>
+          </div>
         </form>
       </section>
     </main>

@@ -69,7 +69,7 @@ export function mountAgentChat({book,journal,workspace,composer,review,stop,retr
   const attachment=composer.querySelector('[data-attachment]');
   if(restoredAttachments.length&&attachment&&!attachment.textContent){
    attachment.textContent='已恢复 '+restoredAttachments.length+' 个附件';
-   composer.querySelector('[data-remove-photo]').hidden=false;
+   composer.querySelector('[data-attachment-tray]').hidden=false;
   }
  }
  function returnToDraft(run){
@@ -79,7 +79,7 @@ export function mountAgentChat({book,journal,workspace,composer,review,stop,retr
   restoredAttachments=(run.attachments??[]).filter(file=>!file.reused);
   if(restoredAttachments.length){
    composer.querySelector('[data-attachment]').textContent='已恢复 '+restoredAttachments.length+' 个附件';
-   composer.querySelector('[data-remove-photo]').hidden=false;
+   composer.querySelector('[data-attachment-tray]').hidden=false;
    return journal.saveRun({id:'draft:composer',attachments:restoredAttachments});
   }
  }
@@ -225,7 +225,7 @@ export function mountAgentChat({book,journal,workspace,composer,review,stop,retr
   };
   state.mount();
   const updatePartial=reply=>{
-   if(!reply)return;
+   if(!reply||state.discarded)return;
    partial=reply;
    if(document.hidden||Date.now()-writtenAt>600)state.flush();
    if(active(ticket))stream.update(reply);
@@ -294,9 +294,11 @@ export function mountAgentChat({book,journal,workspace,composer,review,stop,retr
      }
     }});
    stream.cancel();
+   if(state.discarded)return;
    if(state.cancelled){run.reply=partial;await finish(run,ticket,live,true);}
    else if(!keepThreadScroll(()=>bindReview(run,ticket)))await finish(run,ticket,live);
   }catch(error){
+   if(state.discarded)return;
    state.flush();
    if(state.cancelled){
     run.reply=partial;
@@ -444,6 +446,11 @@ export function mountAgentChat({book,journal,workspace,composer,review,stop,retr
   }catch(error){onError(error);}
   finally{stop.disabled=false;restoring=false;if(!book.current?.pending)void next();}
  }
+ function discardThread(threadId){
+  if(current?.ticket.threadId!==threadId)return;
+  current.discarded=true;
+  current.controller.abort();
+ }
  replyRetry.onclick=()=>void restore({resume:true,replyOnly:true});
- return {submit,restore,clearDraftAttachments,cancel,cancelQueued,checkpoint,undo:tools.undo,get running(){return !!current;}};
+ return {submit,restore,clearDraftAttachments,cancel,cancelQueued,checkpoint,discardThread,undo:tools.undo,get running(){return !!current;}};
 }

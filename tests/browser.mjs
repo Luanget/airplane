@@ -811,6 +811,7 @@ try {
   await modelPanel.getByText('模型',{exact:true}).click();
   assert.equal(await modelPanel.getByRole('button',{name:'Sol',exact:true}).getAttribute('aria-pressed'),'true');
   await closeAssistantSettings();
+  await form.getByLabel('附件和本轮权限',{exact:true}).click();
   await form.locator('[name=allowRead]').uncheck();
   await say('模拟额度不足');
   await form.getByText(/预付余额已用完.*429.*req_fixture/).waitFor();
@@ -929,6 +930,7 @@ try {
   await chat.getByText('无法完成本轮写入。完整数据权限已关闭。',{exact:true}).waitFor();
   assert.equal(await ledger(),savedBatch);
   console.log('PASS opt-in direct raw and typed writes, explicit deletion, read-only preview and revocation');
+  await form.getByLabel('附件和本轮权限',{exact:true}).click();
   await form.locator('[name=allowRead]').check();
   const beforeAnalysis=calls.length;
   await say('分析合成月度分类支出');
@@ -1039,7 +1041,7 @@ try {
   assert.equal(await chat.getByText(/^合成历史0营/).count(),1);
   await chat.locator('[data-toggle-threads]').click();
   await chat.getByRole('region',{name:'对话记录',exact:true}).waitFor();
-  await page.locator('.topbar h1').click();
+  await page.locator('.topbar').click({position:{x:2,y:2}});
   await chat.getByRole('region',{name:'对话记录',exact:true}).waitFor({state:'hidden'});
   console.log('PASS app data candidate confirmation, automatic compaction, reload reuse and outside history dismissal');
   await say('我的余额是多少');

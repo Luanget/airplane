@@ -178,6 +178,10 @@ try{
  await execution.getByText('receive_inventory · 已保存',{exact:true}).waitFor();
  await execution.getByText(/已发给模型.*本机可用/).waitFor();
  await execution.getByText(/gpt-6.1-terra/).waitFor();
+ assert.equal(await page.evaluate(()=>{
+  const root=document.documentElement;
+  return root.scrollWidth<=root.clientWidth+1&&document.querySelector('#assistant-settings').getBoundingClientRect().right<=root.clientWidth;
+ }),true,'expanded task details must not push the toolbar beyond the phone viewport');
  if(process.env.AIRPLANE_AUDIT_SCREENSHOT){
   await page.setViewportSize({width:390,height:880});
   await page.locator('.chat-thread').evaluate(element=>element.scrollTop=element.scrollHeight);

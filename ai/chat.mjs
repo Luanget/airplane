@@ -56,6 +56,7 @@ const $=selector=>document.querySelector(selector);
 const transcript=$('.chat-transcript'),thread=$('.chat-thread'),review=$('.chat-review'),start=$('.assistant-start');
 const photoResults=$('[data-photo-results]');
 const composer=$('.chat-composer'),send=composer.querySelector('[type=submit]');
+const composerOptions=$('[data-composer-options]'),attachmentTray=$('[data-attachment-tray]');
 function keepThreadScroll(change){
  const top=thread.scrollTop,follow=thread.scrollHeight-top-thread.clientHeight<48;
  const result=change();
@@ -309,7 +310,7 @@ async function prepareContext(date,model,traceId){
 function syncThreads(){
  const active=book.current;
  const title=$('[data-thread-title]'),empty=$('[data-thread-empty]');
- title.textContent=active?.title??'对话记录';
+ title.textContent=active?.title??'AI 助手';
  historyButton.setAttribute('aria-label',active?'对话记录，当前 '+active.title:'对话记录');
  const threads=[...book.list()].sort((a,b)=>String(b.updatedAt??'').localeCompare(String(a.updatedAt??'')));
  historySearch.closest('label').hidden=threads.length<5;
@@ -355,7 +356,7 @@ historyDelete.onclick=()=>{
  const active=book.current?.id===deletingThread;
  try{
   const removed=book.list().find(row=>row.id===deletingThread);
-  if(active)nativeUi?.stop();
+  nativeUi?.discardThread(deletingThread);
   book.remove(deletingThread);clearHistoryConfirmation();
   if(removed)void journal.redactThread(removed.id).catch(()=>{});
   for(const job of [...(removed?.agentQueue??[]),...(removed?.pending?.request?.native?[removed.pending]:[]),
@@ -501,11 +502,15 @@ function checkpoint(save){
   stop(){flush();window.removeEventListener('pagehide',flush);document.removeEventListener('visibilitychange',flush);}
  };
 }
+function setSendLabel(label){send.setAttribute('aria-label',label);send.title=label;}
 function resetPhoto(){
- composer.elements.image.value='';composer.elements.medicalFiles.value='';
- $('[data-attachment]').textContent='';clearPhoto.hidden=true;send.textContent='发送';
+ keepThreadScroll(()=>{
+  composer.elements.image.value='';composer.elements.medicalFiles.value='';
+  $('[data-attachment]').textContent='';attachmentTray.hidden=true;setSendLabel('发送');
+ });
 }
 function clearComposer(){
+ composerOptions.open=false;
  composer.elements.text.value='';composer.elements.allowRead.checked=true;resetPhoto();
  refreshWriteStatus();
 }
@@ -583,10 +588,20 @@ function describeAttachments(medical){
  const other=medical?composer.elements.image:composer.elements.medicalFiles;
  other.value='';
  const files=active.files;
- $('[data-attachment]').textContent=files.length>1?'已选 '+files.length+' 份附件':files[0]?.name??'';
- send.textContent=medical&&files.length?'发送所选报告识别':'发送';
- clearPhoto.hidden=!files.length;
+ keepThreadScroll(()=>{
+  $('[data-attachment]').textContent=files.length>1?'已选 '+files.length+' 份附件':files[0]?.name??'';
+  setSendLabel(medical&&files.length?'发送所选报告识别':'发送');
+  attachmentTray.hidden=!files.length;
+  composerOptions.open=false;
+ });
 }
+document.addEventListener('pointerdown',event=>{
+ if(composerOptions.open&&!composerOptions.contains(event.target))composerOptions.open=false;
+});
+composerOptions.addEventListener('keydown',event=>{
+ if(event.key==='Escape'&&composerOptions.open){composerOptions.open=false;composerOptions.querySelector('summary').focus();}
+});
+composer.addEventListener('submit',()=>{composerOptions.open=false;});
 composer.elements.image.onchange=()=>describeAttachments(false);
 composer.elements.medicalFiles.onchange=()=>describeAttachments(true);
 composer.elements.text.addEventListener('keydown',e=>{
@@ -1514,6 +1529,6 @@ if(nativeAgentEnabled){
   onQueue:jobs=>{renderQueue(jobs);if(jobs.length)tell('等待处理 '+jobs.length+' 条消息');},
   onUser:label=>{start.hidden=true;bubble('user',label,null,null,true);syncThreads();refreshWriteStatus();},
   onFinal:(reply,source,undo,media,taskId,preview)=>{bubble('assistant',reply,source,null,true,undo,media,taskId,preview);syncThreads();updateContext();},
-  resetPhoto:()=>keepThreadScroll(resetPhoto),keepThreadScroll});
+  resetPhoto,keepThreadScroll});
  void nativeUi.restore();
 }

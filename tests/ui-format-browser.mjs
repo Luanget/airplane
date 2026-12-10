@@ -78,7 +78,7 @@ async function screenshot(page,name,clip){
 async function waitChat(page){
  await page.waitForFunction(()=>typeof document.querySelector('.chat-composer')?.onsubmit==='function');
 }
-const noOverflow=page=>page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1);
+const noOverflow=page=>page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1);
 try{
  browser=await chromium.launch({executablePath:process.env.CHROME_PATH||['/usr/bin/google-chrome','/usr/bin/chromium'].find(existsSync),headless:true});
  if(baseline){
@@ -145,16 +145,43 @@ try{
   assert.equal(await page.getByRole('link',{name:'查看资料'}).getAttribute('rel'),'noopener noreferrer');
   assert.ok(await noOverflow(page));
   const table=page.locator('.markdown-table');
-  const horizontal=await table.evaluate(el=>{el.scrollLeft=1000;return [el.scrollLeft,el.scrollWidth,el.clientWidth];});
-  assert.ok(horizontal[0]>0&&horizontal[1]>horizontal[2],JSON.stringify(horizontal));
+  const horizontal=await table.evaluate(el=>{
+   const label=el.querySelector('td'),original=label.textContent;
+   label.textContent='合成测试加长列以校验局部横向滚动'.repeat(2);
+   el.scrollLeft=1000;
+   const sizes=[el.scrollLeft,el.scrollWidth,el.clientWidth,document.documentElement.scrollWidth];
+   label.textContent=original;
+   return sizes;
+  });
+  assert.ok(horizontal[0]>0&&horizontal[1]>horizontal[2]&&horizontal[3]<=width+1,JSON.stringify(horizontal));
   if(width===390&&theme==='light'){
    await table.evaluate(el=>{el.closest('.chat-thread').scrollTop=0;});
    await screenshot(page,'06-chat-table-scrolled');
   }
   await table.evaluate(el=>{el.scrollLeft=0;el.closest('.chat-thread').scrollTop=0;});
   if(width===390)await screenshot(page,theme==='light'?'02-chat-after':'05-chat-dark');
+  const options=page.getByLabel('附件和本轮权限',{exact:true});
+  assert.equal(await page.locator('.composer-menu').isVisible(),false);
+  await options.click();
+  await page.getByText('添加照片',{exact:true}).waitFor();
+  assert.equal(await page.getByText('体检附件',{exact:true}).isVisible(),true);
+  assert.equal(await page.getByRole('checkbox',{name:'允许本轮查询本机数据'}).isChecked(),true);
+  if(width===390&&theme==='dark')await screenshot(page,'09-compact-chat-options');
+  await page.mouse.click(2,190);
+  await page.locator('.composer-menu').waitFor({state:'hidden'});
+  assert.equal(await page.locator('.assistant-conversation > .assistant-toolbar').count(),0);
+  const rail=await page.locator('.composer-row').evaluate(row=>{
+   const [add,input,send]=[row.querySelector('summary'),row.querySelector('textarea'),row.querySelector('[type=submit]')]
+    .map(el=>el.getBoundingClientRect());
+   return Math.max(add.bottom,input.bottom,send.bottom)-Math.min(add.top,input.top,send.top);
+  });
+  assert.ok(rail<=46,'idle composer must fit in one row');
   const textbox=page.getByRole('textbox',{name:'消息'});
   await textbox.focus();
+  assert.equal(await textbox.evaluate(el=>{
+   const style=getComputedStyle(el);
+   return style.outlineStyle==='none'&&style.boxShadow.includes('inset')&&style.fontSize==='16px';
+  }),true);
   await page.setViewportSize({width,height:470});
   assert.equal(await textbox.evaluate(el=>document.activeElement===el&&
    el.getBoundingClientRect().bottom<=window.innerHeight+1),true);
@@ -186,7 +213,14 @@ try{
   if(width===390&&theme==='dark'){
    await page.evaluate(()=>resizeKeyboardViewport(350,72));
    await page.waitForFunction(()=>document.querySelector('.assistant-shell').clientHeight===350);
+   await page.evaluate(()=>{
+    document.querySelector('[data-status]').textContent='';
+    document.querySelector('[data-retry-request]').hidden=true;
+   });
+   const draft=await textbox.inputValue();
+   await textbox.fill('补记昨天的午餐');
    await screenshot(page,'07-iphone-keyboard',{x:0,y:72,width,height:350});
+   await textbox.fill(draft);
   }
   await textbox.blur();
   await page.evaluate(()=>resizeKeyboardViewport(null));
@@ -202,7 +236,7 @@ try{
    assert.equal(sub.endsWith('…'),i>0);
    assert.ok(Array.from(sub).length<25);
    assert.ok(await row.evaluate(el=>el.querySelector('.tx-money').getBoundingClientRect().right<=el.getBoundingClientRect().right));
-   assert.ok(await noOverflow(page));
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1));
    await row.click();
    assert.equal(await page.locator('#txNote').inputValue(),note);
    await page.getByRole('button',{name:'取消',exact:true}).click();
@@ -225,7 +259,12 @@ try{
   };
  });
  await waitingPage.goto(origin+'/assistant/');await waitChat(waitingPage);
- await waitingPage.evaluate(async()=>{await (await import('/ai/keys.mjs')).importKey('sk-synthetic-waiting-scroll-only');});
+ await waitingPage.evaluate(async()=>{
+  await (await import('/ai/keys.mjs')).importKey('sk-synthetic-waiting-scroll-only');
+  const book=(await import('/ai/threads.mjs')).threadBook(localStorage);
+  for(let i=1;i<=6;i++)book.append('assistant','先前的回复 '+i+'\n\n'+('这是用于校验阅读位置的合成聊天记录。'.repeat(9)));
+ });
+ await waitingPage.reload();await waitChat(waitingPage);
  const waitingTextbox=waitingPage.getByRole('textbox',{name:'消息'});
  const waitingThread=waitingPage.locator('.chat-thread');
  const latest=()=>waitingThread.evaluate(el=>el.scrollHeight-el.clientHeight-el.scrollTop);
@@ -356,7 +395,8 @@ try{
   await page.getByRole('button',{name:'发送',exact:true}).click();
   await page.waitForFunction(()=>window.replyFixture);
  };
- const first=markdown.split('1. 饮食')[0].replace('今日营养与账目','实时营养表');
+ const first=markdown.split('1. 饮食')[0].replace('今日营养与账目','实时营养表')
+  .replace('| 鸡胸肉 |','| 供应商营养标签中的合成原味鸡胸肉示例 |');
  await send('测试流式排版和中断恢复');
  await page.evaluate(text=>window.replyFixture.delta(text),first);
  const live=page.locator('.agent-live');
