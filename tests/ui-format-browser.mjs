@@ -180,7 +180,8 @@ try{
   await textbox.focus();
   assert.equal(await textbox.evaluate(el=>{
    const style=getComputedStyle(el);
-   return style.outlineStyle==='none'&&style.boxShadow.includes('inset')&&style.fontSize==='16px';
+   const frame=getComputedStyle(el.closest('.composer-row'));
+   return style.outlineStyle==='none'&&frame.boxShadow.includes('inset')&&style.fontSize==='16px';
   }),true);
   await page.setViewportSize({width,height:470});
   assert.equal(await textbox.evaluate(el=>document.activeElement===el&&
@@ -207,7 +208,7 @@ try{
    const send=document.querySelector('.chat-composer [type=submit]').getBoundingClientRect();
    const field=document.querySelector('.chat-composer textarea').getBoundingClientRect();
    return send.bottom<=composer.bottom+1&&composer.bottom<=visualViewport.offsetTop+visualViewport.height+1&&
-    field.left>=visualViewport.offsetLeft&&field.right<=visualViewport.offsetLeft+visualViewport.width&&
+    field.height<=68&&field.left>=visualViewport.offsetLeft&&field.right<=visualViewport.offsetLeft+visualViewport.width&&
     send.right<=visualViewport.offsetLeft+visualViewport.width;
   },null,{timeout:2000});
   if(width===390&&theme==='dark'){
