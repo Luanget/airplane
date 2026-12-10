@@ -33,10 +33,13 @@ async function attachmentInputs(imageFiles,reportFiles){
 }
 
 export function mountAgentChat({book,journal,workspace,composer,review,stop,retry,replyRetry,steerLabel,transcript,thread,context,trace,
- status,onUser,onFinal,onError,onQueue,onKey,resetPhoto,keepThreadScroll,messageNode}){
+ status,onUser,onFinal,onError,onQueue,resetPhoto,keepThreadScroll,messageNode}){
  const steer=steerLabel.querySelector('input'),tools=createAgentTools(workspace,{book,journal,authorized:run=>run.allowRead});
  let current=null,submitting=false,restoring=false,restoredAttachments=[],attachmentRevision=0;
  const active=ticket=>book.current?.id===ticket.threadId;
+ const checkpoint=()=>current?.flush?.();
+ window.addEventListener('pagehide',checkpoint);
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)checkpoint();});
  const ticketFor=()=>({threadId:book.current.id,id:book.current.pending.id,operationId:book.current.pending.id});
  const persistDraft=()=>{try{workspace.finance.setItem(draftKey,composer.elements.text.value);}catch{}};
  composer.elements.text.addEventListener('input',persistDraft);
@@ -66,9 +69,29 @@ export function mountAgentChat({book,journal,workspace,composer,review,stop,retr
   const attachment=composer.querySelector('[data-attachment]');
   if(restoredAttachments.length&&attachment&&!attachment.textContent){
    attachment.textContent='已恢复 '+restoredAttachments.length+' 个附件';
-   const remove=composer.querySelector('[data-remove-photo]');
-   if(remove)remove.hidden=false;
+   composer.querySelector('[data-remove-photo]').hidden=false;
   }
+ }
+ function returnToDraft(run){
+  if(!run||composer.elements.text.value||composer.elements.image.files.length||composer.elements.medicalFiles.files.length||restoredAttachments.length)return;
+  composer.elements.text.value=run.text??run.messages?.[0]??'';
+  persistDraft();
+  restoredAttachments=(run.attachments??[]).filter(file=>!file.reused);
+  if(restoredAttachments.length){
+   composer.querySelector('[data-attachment]').textContent='已恢复 '+restoredAttachments.length+' 个附件';
+   composer.querySelector('[data-remove-photo]').hidden=false;
+   return journal.saveRun({id:'draft:composer',attachments:restoredAttachments});
+  }
+ }
+ async function cancelQueued(id){
+  try{
+   if(!book.removeQueuedAgent(id))return;
+   keepThreadScroll(showQueue);
+   await returnToDraft(await journal.readRun(id));
+   await journal.removeRun(id);
+   await writeStatus(id,'cancelled');
+   status('已取消排队的消息。');
+  }catch(error){onError(error);}
  }
  function showQueue(){
   onQueue(book.current?.agentQueue??[]);
@@ -129,9 +152,10 @@ export function mountAgentChat({book,journal,workspace,composer,review,stop,retr
   return true;
  }
  function disableReview(value){
+  stop.disabled=value;
   for(const button of review.querySelectorAll('button'))button.disabled=value;
  }
- async function finish(run,ticket,preview=transcript.querySelector('[data-pending-reply]')){
+ async function finish(run,ticket,preview=transcript.querySelector('[data-pending-reply]'),cancelled=false){
   const notes=run.receipts.map(({tool,result})=>({
    tool,status:result.status,reason:result.reason,receipt:result.receipt??null,
    ...(result.habit?{habitId:result.habit.id}:{}),...(result.data?.usedHabitIds?{usedHabitIds:result.data.usedHabitIds}:{}),
@@ -144,13 +168,19 @@ export function mountAgentChat({book,journal,workspace,composer,review,stop,retr
   const uploaded=run.attachments.filter(row=>!row.reused);
   const media=run.attachmentGroup??(uploaded.length&&!uploaded[0].id?{id:'media:'+run.id,count:uploaded.length}:null);
   if(media&&!media.files)await journal.saveRun({id:media.id,attachments:uploaded});
-  if(book.finish(ticket,run.reply,source,null,{agentUndo:undo,native:true,privateMedical,media,taskId:run.id})){
+  const cancellationNote=hasSavedChanges(run)?' 已完成的操作保留，可在执行详情里核对。':
+   run.receipts.some(row=>row.result.status==='pending')?' 有一个操作的保存状态待核对，请查看执行详情。':'';
+  const reply=cancelled?[run.reply,'**已取消这条任务。**'+cancellationNote].filter(Boolean).join('\n\n'):run.reply;
+  if(book.finish(ticket,reply,source,null,{agentUndo:undo,native:true,privateMedical,media,taskId:run.id,...(cancelled?{cancelled:true}:{})})){
    const failed=run.receipts.flatMap(row=>row.result.substeps??[row.result]).some(row=>['conflict','error','blocked','pending'].includes(row.status));
-   await writeStatus(run.id,failed?'partial':'done');
-   try{tools.notePeriodRecap(run);}catch{/* Bookkeeping does not affect a saved response. */}
+   await writeStatus(run.id,cancelled?'cancelled':failed?'partial':'done');
+   try{if(!cancelled)tools.notePeriodRecap(run);}catch{/* Bookkeeping does not affect a saved response. */}
    await journal.removeRun(run.id);
    if(active(ticket))keepThreadScroll(()=>{
-    removeReview();retry.hidden=true;replyRetry.hidden=true;onFinal(run.reply,source,undo,media,run.id,preview);status('');
+    removeReview();retry.hidden=true;replyRetry.hidden=true;stop.hidden=true;stop.disabled=false;
+    if(![...transcript.querySelectorAll('[data-completed-task]')].some(node=>node.dataset.completedTask===run.id))
+     onFinal(reply,source,undo,media,run.id,preview);
+    status(cancelled?'已取消当前任务。':'');
    });
   }
  }
@@ -161,28 +191,46 @@ export function mountAgentChat({book,journal,workspace,composer,review,stop,retr
    void next();
    return;
   }
-  const controller=new AbortController(),state={ticket,run,controller,steers:[],reported:new Set()};
-  current=state;
-  keepThreadScroll(()=>{steerLabel.hidden=false;stop.hidden=false;retry.hidden=true;replyRetry.hidden=true;});
-  await trace(run.id,{type:'start',route:'responses-tools',threadId:ticket.threadId});
-  let partial=book.current?.pending?.partial??'',writtenAt=0;
-  const previous=transcript.querySelector('[data-pending-reply]');
+  const controller=new AbortController(),state={ticket,run,controller,reported:new Set(),cancelled:false};
+  current=state;stop.textContent='取消本条';
+  let partial=book.current?.id===ticket.threadId?book.current.pending?.partial??'':'',writtenAt=0;
+  const previous=active(ticket)?transcript.querySelector('[data-pending-reply]'):null;
   const live=previous??messageNode('assistant','');
+  live.classList.add('agent-live','streaming-reply');
+  live.setAttribute('aria-live','off');
+  delete live.dataset.pendingReply;
+  live.hidden=!partial;
   const runningDetails=executionDetails(journal,run.id,'本次执行详情');
-  keepThreadScroll(()=>{
-   live.classList.add('agent-live','streaming-reply');
-   live.setAttribute('aria-live','off');
-   delete live.dataset.pendingReply;
-   live.hidden=!partial;
-   if(!previous)transcript.insertBefore(live,transcript.querySelector('[data-queued-job]'));
-   if(active(ticket))live.after(runningDetails);
-  });
   const stream=markdownStream(live.querySelector('.chat-bubble'),thread,reply=>{live.hidden=!reply;});
-  const updatePartial=reply=>{
-   if(!active(ticket))return;
-   partial=reply;stream.update(reply);
-   if(Date.now()-writtenAt>600){writtenAt=Date.now();try{book.checkpoint(ticket,reply);}catch{}}
+  state.flush=()=>{
+   if(!partial)return;
+   try{book.checkpoint(ticket,partial);writtenAt=Date.now();}catch{}
   };
+  state.mount=()=>{
+   if(!active(ticket))return;
+   keepThreadScroll(()=>{
+    steerLabel.hidden=false;stop.hidden=false;stop.disabled=state.cancelled;retry.hidden=true;replyRetry.hidden=true;
+    const saved=transcript.querySelector('[data-pending-reply]');
+    saved?.remove();
+    const log=transcript.querySelector('[data-pending-task]');
+    if(log?.dataset.pendingTask===run.id)log.remove();
+    if(!live.isConnected){
+     if(partial){
+      renderMarkdown(live.querySelector('.chat-bubble'),partial);live.hidden=false;
+     }
+     transcript.insertBefore(live,transcript.querySelector('[data-queued-job]'));
+    }
+    if(!runningDetails.isConnected)live.after(runningDetails);
+   });
+  };
+  state.mount();
+  const updatePartial=reply=>{
+   if(!reply)return;
+   partial=reply;
+   if(document.hidden||Date.now()-writtenAt>600)state.flush();
+   if(active(ticket))stream.update(reply);
+  };
+  await trace(run.id,{type:'start',route:'responses-tools',threadId:ticket.threadId});
   try{
    await runAgent(run,{dispatch:tools,replyOnly:replyOnly||run.replyOnly===true,signal:controller.signal,
     save:async value=>{
@@ -230,7 +278,7 @@ export function mountAgentChat({book,journal,workspace,composer,review,stop,retr
       let accepted=false;
       try{
        const result=await requestResponses(body,{signal:controller.signal,rates:modelRates(workspace.finance),onReply:updatePartial,
-        onTool:()=>updatePartial(''),onMetric:request=>trace(value.id,{type:'request',request})});
+        onTool:()=>state.flush(),onMetric:request=>trace(value.id,{type:'request',request})});
        accepted=true;return result;
       }finally{await trace(value.id,{type:'input',input:{...audit,accepted,...(recovery?{recovery}:{})}});}
      };
@@ -246,9 +294,16 @@ export function mountAgentChat({book,journal,workspace,composer,review,stop,retr
      }
     }});
    stream.cancel();
-   if(!keepThreadScroll(()=>bindReview(run,ticket)))await finish(run,ticket,live);
+   if(state.cancelled){run.reply=partial;await finish(run,ticket,live,true);}
+   else if(!keepThreadScroll(()=>bindReview(run,ticket)))await finish(run,ticket,live);
   }catch(error){
-   if(partial)try{book.checkpoint(ticket,partial);}catch{}
+   state.flush();
+   if(state.cancelled){
+    run.reply=partial;
+    await finish(run,ticket,live,true);
+    if(active(ticket))await returnToDraft(run).catch(onError);
+    return;
+   }
    await writeStatus(run.id,'pending',error);
    if(active(ticket)){
     keepThreadScroll(()=>{
@@ -261,13 +316,17 @@ export function mountAgentChat({book,journal,workspace,composer,review,stop,retr
      onError(error);
      if(error.status===400&&hasSavedChanges(run))status(error.message+' 本轮已有保存或撤销回执，可在执行详情核对。');
     });
-    if(error.status===401||error.message.includes('导入自己的密钥'))onKey?.();
    }
   }finally{
    stream.cancel();current=null;
    keepThreadScroll(()=>{
     if(live.classList.contains('agent-live'))live.remove();
-    runningDetails.remove();stop.hidden=true;steerLabel.hidden=true;steer.checked=false;showQueue();
+    if(active(ticket)&&book.current?.pending?.id===run.id){
+     runningDetails.querySelector('summary').textContent='上次执行详情';
+     runningDetails.dataset.pendingTask=run.id;
+     stop.hidden=false;stop.disabled=false;
+    }else{runningDetails.remove();stop.hidden=!book.current?.pending?.request?.native;}
+    steerLabel.hidden=true;steer.checked=false;showQueue();
    });
    if(!book.current?.pending)void next();
   }
@@ -320,27 +379,38 @@ export function mountAgentChat({book,journal,workspace,composer,review,stop,retr
   finally{submitting=false;}
  }
  async function restore({resume=false,replyOnly=false}={}){
-  if(restoring||current)return;
+  if(restoring)return;
   if(!resume)await applyDraft();
   showQueue();
-  if(!book.current?.pending?.request?.native){void next();return;}
+  if(current){
+   if(active(current.ticket))current.mount?.();
+   else {stop.hidden=!book.current?.pending?.request?.native;steerLabel.hidden=true;}
+   return;
+  }
+  if(!book.current?.pending?.request?.native){stop.hidden=true;void next();return;}
+  if(book.current.pending.cancelRequested){await cancel(true);return;}
   restoring=true;
   const ticket=ticketFor();
   try{
    const run=await journal.readRun(ticket.id);
-   if(!run)throw Error('本次任务缺少本机恢复点');
+   if(!active(ticket))return;
+   if(!run){stop.textContent='取消本条';stop.hidden=false;throw Error('本次任务缺少本机恢复点，可取消后重新发送。');}
    run.threadId??=ticket.threadId;
    if(run.phase&&!run.userSources){
     const {sources}=context();
     run.userSources=[...(sources??[]).filter(row=>row.id!==ticket.id),
      ...(run.messages??[]).map((text,index)=>({id:index?ticket.id+':steer:'+index:ticket.id,text,date:run.date,current:true}))];
    }
-   retry.textContent='继续未完成任务';
+   retry.textContent='继续未完成任务';stop.textContent='取消本条';stop.hidden=false;stop.disabled=false;
    if(run.phase==='done'){
     if(!bindReview(run,ticket))await finish(run,ticket);
     return;
    }
    if(resume){
+    if(!composer.elements.allowRead.checked&&run.allowRead!==false){
+     run.allowRead=false;
+     await journal.saveRun(run);
+    }
     run.stalled=0;run.turns=0;
     if(!run.phase){
      const {turns,sources,summary}=context();
@@ -356,6 +426,24 @@ export function mountAgentChat({book,journal,workspace,composer,review,stop,retr
   }catch(error){onError(error);}
   finally{restoring=false;if(!book.current?.pending)void next();}
  }
+ async function cancel(recovering=false){
+  const pending=book.current?.pending;
+  if(!pending?.request?.native||stop.disabled&&!recovering)return;
+  if(restoring&&!(current&&active(current.ticket)))return;
+  const ticket=ticketFor();
+  try{if(!book.markAgentCancelled(ticket))return;}catch(error){onError(error);return;}
+  if(current&&active(current.ticket)){
+   current.cancelled=true;stop.disabled=true;current.controller.abort();return;
+  }
+  restoring=true;stop.disabled=true;
+  try{
+   const run=await journal.readRun(ticket.id)??{id:ticket.id,text:pending.request.text};
+   run.receipts??=[];run.attachments??=[];run.reply=pending.partial;
+   await finish(run,ticket,undefined,true);
+   if(active(ticket))await returnToDraft(run);
+  }catch(error){onError(error);}
+  finally{stop.disabled=false;restoring=false;if(!book.current?.pending)void next();}
+ }
  replyRetry.onclick=()=>void restore({resume:true,replyOnly:true});
- return {submit,restore,clearDraftAttachments,stop:()=>current?.controller.abort(),undo:tools.undo,get running(){return !!current;}};
+ return {submit,restore,clearDraftAttachments,cancel,cancelQueued,checkpoint,undo:tools.undo,get running(){return !!current;}};
 }

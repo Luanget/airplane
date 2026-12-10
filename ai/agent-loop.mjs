@@ -82,6 +82,7 @@ export async function runAgent(run,{request,dispatch,save,additions=()=>[],onSte
     if(run.turns>=(dispatch.ownerMode?.()?96:turnLimit))throw Error('本轮已达到运行保护上限，已保留回执，可续跑。');
     if(run.stalled>=stalledLimit)throw Error('工具连续未取得新结果，已保留回执，可补充信息或续跑。');
     const response=await request(run,{replyOnly});
+    signal?.throwIfAborted();
     if(response?.status!=='completed'||!Array.isArray(response.output))throw Error('模型响应未完成，可继续本轮。');
     const output=response.output;
     const calls=output.filter(item=>item.type==='function_call');
@@ -104,6 +105,7 @@ export async function runAgent(run,{request,dispatch,save,additions=()=>[],onSte
     signal?.throwIfAborted();
     const call=run.calls[run.index];
     const hadSteering=run.steering.length>0||(await additions({peek:true})).length>0;
+    signal?.throwIfAborted();
     let result,signature,write=dispatch.isWrite(call.name);
     try{
      const args=parseCall(call);

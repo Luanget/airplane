@@ -39,6 +39,7 @@
           <div class="big-money hero-count"><span id="hero-calories">—</span><span class="unit">kcal</span></div>
           <div class="progress-track"><div class="progress-fill" id="cal-progress"></div></div>
           <div class="hero-foot"><span id="hero-goal">—</span><span id="hero-remaining">—</span></div>
+          <label class="secondary-button chat-attach quick-photo"><span data-shell-icon="sparkles"></span>拍照估算热量<input id="quick-meal-photo" aria-label="拍照估算热量" type="file" accept="image/*"></label>
         </section>
         <div class="metric-grid stat-grid">
           <article class="metric stat"><span class="stat-label">蛋白质</span><strong id="protein-stat">—</strong><small id="protein-goal">目标 ≥150g</small></article>
@@ -318,6 +319,23 @@
       </div>
     </dialog>
 
+    <dialog class="modal bottom-sheet health-sheet" id="quick-photo-sheet" aria-labelledby="quick-photo-title">
+      <div class="modal-grabber" aria-hidden="true"></div>
+      <div class="modal-head"><button type="button" class="cancel" data-photo-dismiss>没吃</button><h2 id="quick-photo-title" tabindex="-1" autofocus>照片热量</h2><span></span></div>
+      <div class="photo-meal-sheet">
+        <output aria-live="polite"></output>
+        <form class="stack" hidden>
+          <label>餐食<input name="name" maxlength="100" required></label>
+          <div class="photo-meal-fields">
+            <label>估算热量（kcal）<input name="kcal" type="number" inputmode="decimal" min="0" step="any" required></label>
+            <label>餐次<select name="meal"><option>早餐</option><option>午餐</option><option>晚餐</option><option>加餐</option></select></label>
+          </div>
+          <button type="submit" class="primary-button">确认已吃并记录</button>
+        </form>
+        <button type="button" class="secondary-button" data-photo-retry hidden>重试这张照片</button>
+        <a href="../assistant/#api-key" class="text-button" data-photo-key hidden>API Key 设置</a>
+      </div>
+    </dialog>
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
   <script type="module" src="../boot.mjs"></script>

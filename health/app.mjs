@@ -1,3 +1,4 @@
+import {attachPhotoMeal} from './photo-meal.mjs';
 import {planOperation,undoMealPlan} from '../ai/meal-planning.mjs';
 import {dietGoals,isMealPlan,mealDay} from './meal-status.mjs';
 import {attachMedical} from './medical-ui.mjs';
@@ -589,6 +590,9 @@ function bindForm(type,update,message){
 }
 function setHealthState(next){state=ensureContainers(recoverLegacyPortions(next));rebuildFoodSelection();render();}
 function attach(){
+ const photo=$('quick-meal-photo');
+ if(new URLSearchParams(location.search).get('demo')==='1')photo.closest('label').hidden=true;
+ else attachPhotoMeal(photo,$('quick-photo-sheet'),{getState:()=>state,commit,finance:globalThis.airplaneAccount.finance});
  updateMedical=attachMedical($('medical-entry'),$('medical-sheet'),{getState:()=>state,commit,notify:toast});
  openPackage=attachPackages($('package-sheet'),{getState:()=>state,commit,notify:toast,today:dateNow});
  $('edit-package-food').onclick=e=>{

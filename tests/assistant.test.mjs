@@ -626,3 +626,17 @@ test('sauce used from a bottle preserves fractional gram precision, bottle count
  assert.equal(remainingGrossWeights(corrected.next).get(sauce.id),324.2);
  assert.equal(corrected.next.local.foods.length,1);
 });
+
+test('agent cancellation survives reopening the conversation and leaves the next job queued',()=>{
+ const values=new Map(),store={getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value)};
+ const original=threadBook(store);
+ original.enqueueAgent({id:'cancelled',label:'Wrong message'});
+ const ticket=original.startAgent('cancelled');
+ original.enqueueAgent({id:'next',label:'Corrected message'});
+ assert.equal(original.markAgentCancelled(ticket),true);
+ const reopened=threadBook(store);
+ assert.equal(reopened.current.pending.cancelRequested,true);
+ assert.equal(reopened.finish(ticket,'Cancelled',null,null,{native:true,cancelled:true,taskId:'cancelled'}),true);
+ assert.equal(reopened.current.messages.some(message=>message.carry),false);
+ assert.equal(reopened.startAgent('next').id,'next');
+});

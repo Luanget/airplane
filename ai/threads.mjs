@@ -82,6 +82,12 @@ export function threadBook(store){
    (row.agentQueue??=[]).push(job);save(true);
    return row.id;
   },
+  removeQueuedAgent(id){
+   refresh();
+   const row=current();
+   if(!row?.agentQueue?.some(job=>job.id===id))return false;
+   row.agentQueue=row.agentQueue.filter(job=>job.id!==id);save();return true;
+  },
   startAgent(id){
    refresh();
    const row=current();
@@ -98,6 +104,13 @@ export function threadBook(store){
    const row=threads.find(item=>item.id===threadId);
    if(row?.pending?.id!==id)return;
    add(row,'user',text,true,{taskId:id,...metadata});save();
+  },
+  markAgentCancelled({threadId,id}){
+   refresh();
+   const row=threads.find(item=>item.id===threadId);
+   if(row?.pending?.id!==id||!row.pending.request?.native)return false;
+   if(!row.pending.cancelRequested){row.pending.cancelRequested=true;save();}
+   return true;
   },
   checkpoint({threadId,id},partial){
    refresh();
@@ -116,7 +129,8 @@ export function threadBook(store){
    refresh();
    const row=threads.find(item=>item.id===threadId);
    if(row?.pending?.id!==id)return false;
-   add(row,'assistant',reply,metadata?.native?!metadata.privateMedical:!source,{...(source?{source}:{}),...metadata});
+   if(metadata?.cancelled)for(const message of row.messages)if(message.taskId===id)message.carry=false;
+   add(row,'assistant',reply,metadata?.native?!metadata.privateMedical&&!metadata.cancelled:!source,{...(source?{source}:{}),...metadata});
    row.pending=null;row.review=review;save();return true;
   },
   setReview(review){if(activeId)patch(activeId,{review});},

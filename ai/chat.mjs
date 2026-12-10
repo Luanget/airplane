@@ -80,9 +80,13 @@ function fitComposerViewport(){
    if(keyboard){
     shell.style.setProperty('--assistant-viewport',Math.floor(height)+'px');
     shell.style.setProperty('--assistant-top',Math.max(0,Math.round(viewport.offsetTop))+'px');
+    shell.style.setProperty('--assistant-width',Math.floor(viewport.width)+'px');
+    shell.style.setProperty('--assistant-left',Math.max(0,Math.round(viewport.offsetLeft))+'px');
    }else{
     shell.style.removeProperty('--assistant-viewport');
     shell.style.removeProperty('--assistant-top');
+    shell.style.removeProperty('--assistant-width');
+    shell.style.removeProperty('--assistant-left');
     composer.scrollTop=0;
    }
    shell.classList.toggle('assistant-keyboard',keyboard);
@@ -95,6 +99,7 @@ window.addEventListener('resize',fitComposerViewport);
 textbox.addEventListener('focus',fitComposerViewport);
 textbox.addEventListener('blur',fitComposerViewport);
 const status=$('[data-status]'),clearPhoto=$('[data-remove-photo]'),newChat=$('[data-new]'),stop=$('[data-stop-request]');
+const keyFix=$('[data-request-key]');
 const retryFollowUp=$('[data-retry-follow-up]'),retryRequest=$('[data-retry-request]'),restoreReview=$('[data-restore-review]');
 const historyButton=$('[data-toggle-threads]'),historyPanel=$('#assistant-history'),historyList=$('[data-thread-list]');
 const historySearch=historyPanel.querySelector('input');
@@ -227,7 +232,13 @@ function revealKeySettings(){
 function tell(text){
  if(status.textContent!==text)keepThreadScroll(()=>{status.textContent=text;});
 }
-function report(err){tell(err.name==='TypeError'?'无法完成请求，请检查网络或本机存储':err.message);}
+keyFix.onclick=revealKeySettings;
+function report(err){
+ keepThreadScroll(()=>{
+  keyFix.hidden=!err.keyIssue||err.keyIssue==='storage';
+  tell(err.name==='TypeError'?'无法完成请求，请检查网络或本机存储':err.message);
+ });
+}
 async function requestReply(input,options,savePartial=()=>{}){
  const answer=messageNode('assistant','');
  const reply=answer.querySelector('.chat-bubble');
@@ -264,7 +275,7 @@ async function requestReply(input,options,savePartial=()=>{}){
  }
 }
 stop.onclick=()=>{
- if(nativeUi?.running){nativeUi.stop();return;}
+ if(nativeUi?.running||book.current?.pending?.request?.native){void nativeUi?.cancel();return;}
  stop.disabled=true;
  if(photoRun)photoRun.stopped=true;
  activeRequest?.abort();
@@ -398,6 +409,7 @@ function bubble(role,text,source,healthActionId,preserveScroll=false,agentUndo=[
   };
   node.querySelector('.chat-bubble').after(undo);
  }
+ if(taskId)node.dataset.completedTask=taskId;
  if(taskId||typeof source?.label==='string'&&typeof source.text==='string'){
   const details=document.createElement('details'),title=document.createElement('summary'),body=document.createElement('pre');
   const panel=taskId?executionDetails(journal,taskId):details;
@@ -453,8 +465,12 @@ function renderQueue(jobs){
   for(const job of jobs){
    if(nodes.has(job.id))continue;
    const node=messageNode('user',job.label);
-   const badge=document.createElement('small');badge.className='chat-queued-label';badge.textContent='待处理';
-   node.querySelector('.chat-bubble').append(badge);node.dataset.queuedJob=job.id;transcript.append(node);
+   const badge=document.createElement('small'),state=document.createElement('span');
+   badge.className='chat-queued-label';state.textContent='待处理';
+   const cancel=document.createElement('button');cancel.type='button';cancel.className='text-button chat-cancel-queued';
+   cancel.textContent='取消';cancel.setAttribute('aria-label','取消排队的消息：'+job.label);
+   cancel.onclick=()=>void nativeUi?.cancelQueued(job.id);
+   badge.append(state,cancel);node.querySelector('.chat-bubble').append(badge);node.dataset.queuedJob=job.id;transcript.append(node);
   }
   if(jobs.length)start.hidden=true;
  });
@@ -526,10 +542,16 @@ function showPending(){
  retryRequest.hidden=!pending;
  if(!pending)return;
  if(pending.partial)bubble('assistant',pending.partial).dataset.pendingReply='';
- if(pending.request?.native)transcript.insertBefore(executionDetails(journal,pending.id,'上次执行详情'),transcript.querySelector('[data-queued-job]'));
+ if(pending.request?.native){
+  const details=executionDetails(journal,pending.id,'上次执行详情');
+  details.dataset.pendingTask=pending.id;
+  transcript.insertBefore(details,transcript.querySelector('[data-queued-job]'));
+ }
  tell(pending.partial?'上次回复中断，已保留收到的部分。':'上次消息已保留，可以重试。');
 }
 function renderThread(previousPhotos){
+ nativeUi?.checkpoint();
+ keyFix.hidden=true;
  const current=book.current;
  renderTranscript();photoResults.replaceChildren();
  clearReview();clearFollowUp();clearComposer();
@@ -1488,10 +1510,10 @@ composer.onsubmit=async e=>{
 
 if(nativeAgentEnabled){
  nativeUi=mountAgentChat({book,journal,workspace,composer,review,stop,retry:retryRequest,replyRetry:$('[data-retry-agent-reply]'),
-  steerLabel:$('[data-agent-steer]'),transcript,thread,messageNode,context:updateContext,trace,status:tell,onError:report,
+  steerLabel:$('[data-agent-steer]'),transcript,thread,messageNode,context:updateContext,trace,status:text=>keepThreadScroll(()=>{keyFix.hidden=true;tell(text);}),onError:report,
   onQueue:jobs=>{renderQueue(jobs);if(jobs.length)tell('等待处理 '+jobs.length+' 条消息');},
   onUser:label=>{start.hidden=true;bubble('user',label,null,null,true);syncThreads();refreshWriteStatus();},
   onFinal:(reply,source,undo,media,taskId,preview)=>{bubble('assistant',reply,source,null,true,undo,media,taskId,preview);syncThreads();updateContext();},
-  onKey:revealKeySettings,resetPhoto:()=>keepThreadScroll(resetPhoto),keepThreadScroll});
+  resetPhoto:()=>keepThreadScroll(resetPhoto),keepThreadScroll});
  void nativeUi.restore();
 }

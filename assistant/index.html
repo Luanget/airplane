@@ -75,8 +75,11 @@
             <span data-attachment></span><button type="button" class="text-button" data-remove-photo hidden>移除附件</button>
             <button type="submit" class="primary-button">发送</button>
           </div>
-          <label class="assistant-query"><input type="checkbox" name="allowRead" checked> 允许本轮查询本机数据</label>
-          <small class="assistant-write-status" data-write-status></small>
+          <div class="assistant-permissions">
+            <label class="assistant-query"><input type="checkbox" name="allowRead" checked> 允许本轮查询本机数据</label>
+            <small class="assistant-write-status" data-write-status></small>
+          </div>
+          <button type="button" class="text-button" data-request-key hidden>API Key 设置</button>
           <div class="assistant-request-status"><output data-status aria-live="polite"></output><button type="button" class="text-button" data-stop-request hidden>停止等待</button></div>
           <button type="button" class="text-button" data-retry-agent-reply hidden>仅重试回复</button>
           <label class="agent-steer" data-agent-steer hidden><input type="checkbox"> 补充当前任务</label>

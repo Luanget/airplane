@@ -58,3 +58,26 @@ test('queued steering invalidates a stale pending write before admitting new inp
  assert.equal(writes,0);
  assert.equal(run.receipts[0].result.status,'superseded');
 });
+
+test('cancelling a request discards tool calls that arrive after the abort',async()=>{
+ const run=init(),controller=new AbortController();
+ const dispatch=Object.assign(()=>assert.fail('cancelled tool was dispatched'),{isWrite:()=>true});
+ await assert.rejects(runAgent(run,{dispatch,signal:controller.signal,save:()=>{},request(){
+  controller.abort();
+  return out(tool('late-call'));
+ }}),{name:'AbortError'});
+ assert.deepEqual(run.receipts,[]);
+ assert.equal(run.phase,'model');
+});
+
+test('cancelling while a write finishes preserves its saved receipt',async()=>{
+ const run=init(),controller=new AbortController(),saved=[];
+ const dispatch=Object.assign(()=>{
+  controller.abort();
+  return {status:'saved',verified:2};
+ },{isWrite:()=>true});
+ await assert.rejects(runAgent(run,{dispatch,signal:controller.signal,save:state=>saved.push(structuredClone(state)),
+  request:()=>out(tool('committing'))}),{name:'AbortError'});
+ assert.equal(saved.at(-1).receipts[0].result.status,'saved');
+ assert.equal(saved.at(-1).index,1);
+});

@@ -49,7 +49,7 @@ export function mountKeyForm(form) {
 
 export async function readDeviceKey(){
  try{return await readKey();}
- catch{throw Error('无法读取本机 API Key，请打开设置重新导入。');}
+ catch{throw Object.assign(Error('暂时无法读取本机 API Key，请重试。'),{keyIssue:'storage'});}
 }
 
 const safeToken=value=>typeof value==='string'&&/^[A-Za-z0-9_.\[\]-]{1,100}$/.test(value)&&!value.startsWith('sk-')?value:null;
@@ -82,7 +82,7 @@ function apiError(response,body,model){
  };
  const reason=Object.hasOwn(causes,code)?causes[code]:errors[response.status]??'OpenAI 暂时无法处理请求';
  const details=['HTTP '+response.status,parameter&&'参数 '+parameter,code&&'错误码 '+code,id&&'请求 ID '+id].filter(Boolean);
- return Object.assign(Error(reason+'（'+details.join('，')+'）。'),{status:response.status,invalidReplay,
+ return Object.assign(Error(reason+'（'+details.join('，')+'）。'),{status:response.status,invalidReplay,...(response.status===401?{keyIssue:'rejected'}:{}),
   responseError:{status:response.status,code,type,parameter,requestId:id}});
 }
 
@@ -112,7 +112,7 @@ export async function requestResponses(request,{onMetric,rates,...options}={}){
 async function send(request,{signal,onReply,onTool},metric){
  if(!navigator.onLine)throw Error('目前离线，手动录入仍可用');
  const key=await readDeviceKey();
- if(!key)throw Error('请在设置的「API Key」中导入自己的密钥');
+ if(!key)throw Object.assign(Error('此设备尚未设置 OpenAI API Key。'),{keyIssue:'missing'});
  const serialized=JSON.stringify(request);
  metric.bytes=new TextEncoder().encode(serialized).length;
  const controller=new AbortController(),cancel=()=>controller.abort();
@@ -146,7 +146,7 @@ async function send(request,{signal,onReply,onTool},metric){
   if(signal?.aborted)throw Error('已停止等待 OpenAI 回复。');
   if(err instanceof ResponseStreamError)throw err;
   if(err instanceof SyntaxError)throw Error('收到的 OpenAI 响应格式不正确，请重试。');
-  throw Error('浏览器未能读取 OpenAI 响应。请检查当前网络能否访问 api.openai.com，并核对 API Key。');
+  throw Error('浏览器未能读取 OpenAI 响应。请检查网络后继续原任务。');
  }finally{
   clearTimeout(timeout);signal?.removeEventListener('abort',cancel);
  }

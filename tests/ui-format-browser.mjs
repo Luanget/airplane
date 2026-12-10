@@ -59,8 +59,9 @@ async function createContext(width,theme){
  const context=await browser.newContext(mobile(width,theme));
  await context.addInitScript(({book,ledger,THREADS_KEY,STORAGE_KEY})=>{
   const viewport=window.visualViewport;
-  const resize=(height,offsetTop=0)=>{
-   Object.defineProperties(viewport,{height:{value:height??innerHeight,configurable:true},offsetTop:{value:offsetTop,configurable:true}});
+  const resize=(height,offsetTop=0,width=innerWidth,offsetLeft=0)=>{
+   Object.defineProperties(viewport,{height:{value:height??innerHeight,configurable:true},offsetTop:{value:offsetTop,configurable:true},
+    width:{value:width,configurable:true},offsetLeft:{value:offsetLeft,configurable:true}});
    viewport.dispatchEvent(new Event('resize'));
    viewport.dispatchEvent(new Event('scroll'));
   };
@@ -173,11 +174,14 @@ try{
     send.bottom<=composer.bottom+1&&composer.bottom<=offsetTop+height+1;
   },null,{timeout:2000});
   await textbox.fill('补记昨天的饮食，保留这条尚未发送的草稿。\n'.repeat(25));
-  await page.evaluate(()=>resizeKeyboardViewport(245,104));
+  await page.evaluate(()=>resizeKeyboardViewport(245,104,innerWidth-28,14));
   await page.waitForFunction(()=>{
    const composer=document.querySelector('.chat-composer').getBoundingClientRect();
    const send=document.querySelector('.chat-composer [type=submit]').getBoundingClientRect();
-   return send.bottom<=composer.bottom+1&&composer.bottom<=visualViewport.offsetTop+visualViewport.height+1;
+   const field=document.querySelector('.chat-composer textarea').getBoundingClientRect();
+   return send.bottom<=composer.bottom+1&&composer.bottom<=visualViewport.offsetTop+visualViewport.height+1&&
+    field.left>=visualViewport.offsetLeft&&field.right<=visualViewport.offsetLeft+visualViewport.width&&
+    send.right<=visualViewport.offsetLeft+visualViewport.width;
   },null,{timeout:2000});
   if(width===390&&theme==='dark'){
    await page.evaluate(()=>resizeKeyboardViewport(350,72));
@@ -247,6 +251,80 @@ try{
  assert.ok(Math.abs(await waitingThread.evaluate(el=>el.scrollTop)-earlier)<=1,'timeout interrupted reading older messages');
  await waitingContext.close();
  console.log('PASS waiting without response and retry keep the latest message visible; timeout respects manual scroll');
+
+ const recovery=await createContext(390,'dark'),recoveryPage=await recovery.newPage();
+ await recovery.addInitScript(()=>{
+  const original=window.fetch.bind(window);
+  window.fetch=(url,options)=>{
+   if(url!=='https://api.openai.com/v1/responses')return original(url,options);
+   const request=JSON.parse(options.body),input=request.input.at(-1).content;
+   const first=Array.isArray(input)&&input.some(row=>row.type==='input_image');
+   const attempts=Number(sessionStorage.getItem('recovery-attempts')??0)+1;
+   sessionStorage.setItem('recovery-attempts',String(attempts));
+   if(first){
+    sessionStorage.setItem('photo-retry',JSON.stringify({input,auth:options.headers.Authorization}));
+    if(attempts===1)return Promise.reject(new TypeError('fixture offline'));
+    if(attempts===2)return Promise.resolve(new Response(JSON.stringify({error:{code:'invalid_api_key'}}),{status:401}));
+   }
+   const encoder=new TextEncoder();
+   return Promise.resolve(new Response(new ReadableStream({start(controller){
+    const emit=event=>controller.enqueue(encoder.encode('data: '+JSON.stringify(event)+'\n\n'));
+    let closed=false;
+    options.signal.addEventListener('abort',()=>{if(!closed){closed=true;controller.error(options.signal.reason);}},{once:true});
+    window.recoveryStream={
+     delta:delta=>emit({type:'response.output_text.delta',output_index:0,content_index:0,delta}),
+     finish:text=>{
+      emit({type:'response.completed',response:{status:'completed',output:[{type:'message',role:'assistant',
+       content:[{type:'output_text',text}]}]}});closed=true;controller.close();
+     }
+    };
+   }}),{headers:{'Content-Type':'text/event-stream'}}));
+  };
+ });
+ await recoveryPage.goto(origin+'/assistant/');await waitChat(recoveryPage);
+ await recoveryPage.evaluate(async()=>{await (await import('/ai/keys.mjs')).importKey('sk-synthetic-attachment-only');});
+ const image=Buffer.from(await recoveryPage.evaluate(()=>document.createElement('canvas').toDataURL('image/png').split(',')[1]),'base64');
+ await recoveryPage.locator('[name=image]').setInputFiles({name:'合成照片.png',mimeType:'image/png',buffer:image});
+ await recoveryPage.getByRole('button',{name:'发送',exact:true}).click();
+ const recoveryStatus=recoveryPage.locator('[data-status]'),recover=()=>recoveryPage.getByRole('button',{name:'继续未完成任务',exact:true});
+ await recoveryStatus.filter({hasText:'请检查网络后继续原任务'}).waitFor();
+ const originalRequest=await recoveryPage.evaluate(()=>sessionStorage.getItem('photo-retry'));
+ assert.equal(await recoveryPage.locator('#assistant-settings-sheet').isVisible(),false);
+ assert.equal(await recoveryPage.locator('[data-request-key]').isVisible(),false);
+ await recoveryPage.reload();await waitChat(recoveryPage);await recover().click();
+ await recoveryStatus.filter({hasText:'OpenAI 未接受这个 Key'}).waitFor();
+ assert.equal(await recoveryPage.locator('#assistant-settings-sheet').isVisible(),false);
+ assert.equal(await recoveryPage.locator('[data-request-key]').isVisible(),true);
+ assert.equal(await recoveryPage.evaluate(()=>sessionStorage.getItem('photo-retry')),originalRequest);
+ await recover().click();
+ await recoveryPage.waitForFunction(()=>Boolean(window.recoveryStream));
+ await recoveryPage.evaluate(()=>recoveryStream.delta('第一段已收到'));
+ await recoveryPage.getByText('第一段已收到',{exact:true}).waitFor();
+ await recoveryPage.getByRole('button',{name:'新对话',exact:true}).click();
+ await recoveryPage.evaluate(()=>recoveryStream.delta('，离开后收到第二段'));
+ await recoveryPage.locator('[data-toggle-threads]').click();
+ await recoveryPage.locator('[data-thread-list] button').first().click();
+ await recoveryPage.getByText('第一段已收到，离开后收到第二段',{exact:true}).waitFor();
+ await recoveryPage.reload();await waitChat(recoveryPage);
+ await recoveryPage.getByText('第一段已收到，离开后收到第二段',{exact:true}).waitFor();
+ await recover().click();await recoveryPage.waitForFunction(()=>Boolean(window.recoveryStream));
+
+ const recoveryBox=recoveryPage.getByRole('textbox',{name:'消息'});
+ await recoveryBox.fill('发错的排队消息');
+ await recoveryPage.getByRole('button',{name:'发送',exact:true}).click();
+ await recoveryPage.getByRole('button',{name:/取消排队的消息：发错的排队消息/}).click();
+ await recoveryStatus.filter({hasText:'已取消排队'}).waitFor();
+ assert.equal(await recoveryBox.inputValue(),'发错的排队消息');
+ await recoveryBox.fill('更正后的消息');
+ await recoveryPage.getByRole('button',{name:'发送',exact:true}).click();
+ await recoveryPage.getByRole('button',{name:'取消本条',exact:true}).click();
+ await recoveryPage.getByText('已取消这条任务。',{exact:true}).waitFor();
+ await recoveryPage.waitForFunction(()=>Number(sessionStorage.getItem('recovery-attempts'))===5);
+ assert.equal(await recoveryPage.getByText('发错的排队消息',{exact:true}).count(),0);
+ await recoveryPage.evaluate(()=>recoveryStream.finish('更正后的消息已收到'));
+ await recoveryPage.getByText('更正后的消息已收到',{exact:true}).waitFor();
+ await recovery.close();
+ console.log('PASS attachment resume retains its photo and key; live reply survives thread switch and reload; cancellations unblock the next message');
 
  const context=await createContext(390,'light'),page=await context.newPage();
  const badRequests=[];
@@ -341,6 +419,50 @@ try{
  assert.equal(await page.evaluate(({STORAGE_KEY})=>JSON.parse(localStorage.getItem(STORAGE_KEY)).transactions.find(row=>row.id==='summary-2').note,{STORAGE_KEY}),handwritten);
  await context.close();
  console.log('PASS streamed Markdown keeps DOM and scroll, resumes after reload, renders restored archive, blocks injection, and saves full notes with visible purchase details');
+ const photoContext=await createContext(390,'light'),photoPage=await photoContext.newPage();
+ let photoRequests=0;
+ await photoContext.route('https://api.openai.com/v1/responses',async route=>{
+  const headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Headers':'authorization,content-type'};
+  if(route.request().method()==='OPTIONS'){await route.fulfill({status:204,headers});return;}
+  const input=route.request().postDataJSON();
+  assert.equal(input.text.format.name,'photo_meal_estimate');
+  assert.deepEqual(input.input.map(message=>message.content.map(part=>part.type)),[['input_image']]);
+  assert.equal(input.tools,undefined);
+  photoRequests++;
+  await route.fulfill({headers,json:{status:'completed',output:[{type:'message',content:[{type:'output_text',
+   text:JSON.stringify({name:'合成餐食',note:'酱汁份量未知',kcal:480,protein:26,carbs:42,fat:18,sodium:null})}]}]}});
+ });
+ await photoPage.goto(origin+'/health/');
+ await photoPage.waitForFunction(()=>typeof document.querySelector('#quick-meal-photo')?.onchange==='function');
+ await photoPage.evaluate(async()=>{await (await import('/ai/keys.mjs')).importKey('sk-synthetic-health-photo-only');});
+ const quick=photoPage.locator('#quick-meal-photo'),sheet=photoPage.locator('#quick-photo-sheet');
+ const takePhoto=async()=>{
+  await quick.setInputFiles({name:'合成餐食.png',mimeType:'image/png',buffer:image});
+  await sheet.getByRole('button',{name:'确认已吃并记录',exact:true}).waitFor();
+ };
+ const ledger=()=>photoPage.evaluate(async()=>{
+  const {readState}=await import('/health/storage.mjs'),state=await readState();
+  return {foods:state.local.foods,moves:state.local.stockMoves.length};
+ });
+ const before=await ledger();
+ await takePhoto();
+ await screenshot(photoPage,'08-health-photo-estimate');
+ assert.deepEqual(await ledger(),before);
+ await sheet.getByRole('button',{name:'没吃',exact:true}).click();
+ await sheet.waitFor({state:'hidden'});
+ assert.deepEqual(await ledger(),before);
+ await takePhoto();
+ await sheet.locator('[name=kcal]').fill('420');
+ await sheet.getByRole('button',{name:'确认已吃并记录',exact:true}).click();
+ await sheet.waitFor({state:'hidden'});
+ const after=await ledger();
+ assert.equal(after.foods.length,before.foods.length+1);
+ assert.equal(after.foods.at(-1).nutrition.kcal,420);
+ assert.equal(after.foods.at(-1).nutrition.sodium,null);
+ assert.equal(after.moves,before.moves);
+ assert.equal(photoRequests,2);
+ await photoContext.close();
+ console.log('PASS health photo sends only the image; manual confirmation saves one editable calorie estimate; dismissal changes no data');
 }finally{
  await browser?.close();
  await new Promise(resolve=>server.close(resolve));
