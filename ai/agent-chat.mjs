@@ -155,7 +155,11 @@ export function mountAgentChat({book,journal,workspace,composer,review,stop,retr
   stop.disabled=value;
   for(const button of review.querySelectorAll('button'))button.disabled=value;
  }
- async function finish(run,ticket,preview=transcript.querySelector('[data-pending-reply]'),cancelled=false){
+ async function finish(run,ticket,preview=transcript.querySelector('[data-pending-reply]'),cancelled=false,panel){
+  if(!panel){
+   const waiting=transcript.querySelector('[data-pending-task]');
+   if(waiting?.dataset.pendingTask===run.id)panel=waiting;
+  }
   const notes=run.receipts.map(({tool,result})=>({
    tool,status:result.status,reason:result.reason,receipt:result.receipt??null,
    ...(result.habit?{habitId:result.habit.id}:{}),...(result.data?.usedHabitIds?{usedHabitIds:result.data.usedHabitIds}:{}),
@@ -178,10 +182,11 @@ export function mountAgentChat({book,journal,workspace,composer,review,stop,retr
    await journal.removeRun(run.id);
    if(active(ticket))keepThreadScroll(()=>{
     removeReview();retry.hidden=true;replyRetry.hidden=true;stop.hidden=true;stop.disabled=false;
+    steerLabel.hidden=true;
     if(![...transcript.querySelectorAll('[data-completed-task]')].some(node=>node.dataset.completedTask===run.id))
-     onFinal(reply,source,undo,media,run.id,preview);
+     onFinal(reply,source,undo,media,run.id,preview,panel);
     status(cancelled?'已取消当前任务。':'');
-   });
+   },true);
   }
  }
  async function processRun(run,ticket,{replyOnly=false}={}){
@@ -200,7 +205,7 @@ export function mountAgentChat({book,journal,workspace,composer,review,stop,retr
   live.setAttribute('aria-live','off');
   delete live.dataset.pendingReply;
   live.hidden=!partial;
-  const runningDetails=executionDetails(journal,run.id,'本次执行详情');
+  const runningDetails=executionDetails(journal,run.id,'本次执行详情',keepThreadScroll);
   const stream=markdownStream(live.querySelector('.chat-bubble'),thread,reply=>{live.hidden=!reply;});
   state.flush=()=>{
    if(!partial)return;
@@ -295,14 +300,14 @@ export function mountAgentChat({book,journal,workspace,composer,review,stop,retr
     }});
    stream.cancel();
    if(state.discarded)return;
-   if(state.cancelled){run.reply=partial;await finish(run,ticket,live,true);}
-   else if(!keepThreadScroll(()=>bindReview(run,ticket)))await finish(run,ticket,live);
+   if(state.cancelled){run.reply=partial;await finish(run,ticket,live,true,runningDetails);}
+   else if(!keepThreadScroll(()=>bindReview(run,ticket)))await finish(run,ticket,live,false,runningDetails);
   }catch(error){
    if(state.discarded)return;
    state.flush();
    if(state.cancelled){
     run.reply=partial;
-    await finish(run,ticket,live,true);
+    await finish(run,ticket,live,true,runningDetails);
     if(active(ticket))await returnToDraft(run).catch(onError);
     return;
    }
@@ -327,7 +332,10 @@ export function mountAgentChat({book,journal,workspace,composer,review,stop,retr
      runningDetails.querySelector('summary').textContent='上次执行详情';
      runningDetails.dataset.pendingTask=run.id;
      stop.hidden=false;stop.disabled=false;
-    }else{runningDetails.remove();stop.hidden=!book.current?.pending?.request?.native;}
+    }else{
+     if(runningDetails.dataset.completedDetail!==run.id)runningDetails.remove();
+     stop.hidden=!book.current?.pending?.request?.native;
+    }
     steerLabel.hidden=true;steer.checked=false;showQueue();
    });
    if(!book.current?.pending)void next();

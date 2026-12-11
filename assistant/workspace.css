@@ -44,7 +44,7 @@
  display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) auto;
  height:100%; min-height:0; min-width:0;
 }
-.assistant-conversation .chat-thread { padding:12px 4px 18px }
+.assistant-conversation .chat-thread { padding:12px 4px 18px; overflow-anchor:none }
 .assistant-conversation .chat-transcript {
  grid-template-columns:minmax(0,1fr); gap:16px;
 }

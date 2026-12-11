@@ -20,7 +20,7 @@ export function inputAudit(run,body){
   attachments:[...new Set(messages.flatMap(row=>Array.isArray(row.content)?row.content.map(part=>part?.attachmentId).filter(Boolean):[]))]};
 }
 
-export function executionDetails(journal,taskId,label='执行详情'){
+export function executionDetails(journal,taskId,label='执行详情',keepScroll=change=>change()){
  const make=(tag,text,css)=>{const node=document.createElement(tag);if(text)node.textContent=text;if(css)node.className=css;return node;};
  const details=make('details',null,'chat-source execution-details');
  const summary=make('summary',label),body=make('div',null,'execution-detail-body');details.append(summary,body);
@@ -32,21 +32,25 @@ export function executionDetails(journal,taskId,label='执行详情'){
  };
  const names={saved:'已保存',ok:'已完成',review:'待确认',conflict:'需核对',blocked:'受阻',pending:'可重试',error:'失败',
   done:'已完成',partial:'部分完成',skipped:'已跳过',undone:'已撤销',running:'执行中',superseded:'已被补充替代'};
+ let revision=0;
  details.ontoggle=async()=>{
+  const requested=++revision;
   if(!details.open)return;
+  const next=document.createDocumentFragment();
+  const render=()=>{if(details.open&&requested===revision)keepScroll(()=>body.replaceChildren(next));};
   try{
    const task=await journal.readTask(taskId);
-   if(!task){body.replaceChildren(make('p','本机没有这次执行详情。'));return;}
+   if(!task){next.append(make('p','本机没有这次执行详情。'));render();return;}
    const status=names[task.status]??task.status;
    const models=[...new Set((task.inputs??[]).map(row=>row.model+' · '+row.effort))].join(' / ');
-   body.replaceChildren(make('p',[status,models,task.attempts>1?task.attempts+' 次执行':''].filter(Boolean).join(' · '),'execution-summary'));
+   next.append(make('p',[status,models,task.attempts>1?task.attempts+' 次执行':''].filter(Boolean).join(' · '),'execution-summary'));
    const decisions=[...new Set((task.inputs??[]).map(row=>row.modelPolicy?.reason).filter(Boolean))];
-   if(decisions.length)body.append(make('p',decisions.join(' → ')));
-   if(task.failure)body.append(make('p','失败原因：'+task.failure));
+   if(decisions.length)next.append(make('p',decisions.join(' → ')));
+   if(task.failure)next.append(make('p','失败原因：'+task.failure));
    const requestErrors=(task.requests??[]).flatMap(row=>row.responseError?[row.responseError]:[]);
-   if(requestErrors.length)body.append(showJson('API 请求错误',requestErrors));
-   if(task.inputs?.some(input=>input.recovery))body.append(make('p','已尝试从保存的执行回执恢复请求。'));
-   if(task.context)body.append(showJson('发送的习惯与可用 Skills',task.context));
+   if(requestErrors.length)next.append(showJson('API 请求错误',requestErrors));
+   if(task.inputs?.some(input=>input.recovery))next.append(make('p','已尝试从保存的执行回执恢复请求。'));
+   if(task.context)next.append(showJson('发送的习惯与可用 Skills',task.context));
    const marked=new Map((task.media??[]).map(row=>[row.id,row]));
    for(const input of task.inputs??[])for(const id of input.attachments??[])marked.set(id,
     {...marked.get(id),id,attempted:true,sent:input.accepted||marked.get(id)?.sent});
@@ -57,7 +61,7 @@ export function executionDetails(journal,taskId,label='执行详情'){
      const availability=file.groupId?(archive?'本机可用':'本机已不可用'):(file.state==='unavailable'?'本机已不可用':'');
      files.append(make('li',[(file.name??file.id),(file.sent?'已发给模型':file.attempted?'发送未确认':'未发送'),availability].filter(Boolean).join(' · ')));
     }
-    body.append(files);
+    next.append(files);
    }
    const list=make('ol',null,'execution-steps');
    for(const step of task.steps??[]){
@@ -67,9 +71,10 @@ export function executionDetails(journal,taskId,label='执行详情'){
     if(step.receipt?.revision)item.append(make('p','账本版本 '+step.receipt.revision));
     item.append(showJson('参数、依据和回执',{parameters:step.parameters,result:step.result,receipt:step.receipt,reason:step.reason}));list.append(item);
    }
-   if(list.children.length)body.append(list);
-   if(task.inputs?.length)body.append(showJson('模型收到的文字、附件引用及调用上下文',task.inputs));
-  }catch(error){body.replaceChildren(make('p','读取失败：'+error.message));}
+   if(list.children.length)next.append(list);
+   if(task.inputs?.length)next.append(showJson('模型收到的文字、附件引用及调用上下文',task.inputs));
+  }catch(error){next.replaceChildren(make('p','读取失败：'+error.message));}
+  render();
  };
  return details;
 }

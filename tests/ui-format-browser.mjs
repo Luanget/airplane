@@ -423,9 +423,31 @@ try{
  const final=first+second+unsafe;
  await page.evaluate(text=>window.replyFixture.delta(text),final);
  await live.getByText('外部图片',{exact:false}).waitFor();
- await page.evaluate(()=>{window.reusedReply=document.querySelector('.agent-live');});
+ const runningDetails=page.locator('.execution-details').filter({hasText:'本次执行详情'});
+ await runningDetails.locator('summary').first().click();
+ await runningDetails.locator('.execution-detail-body p').first().waitFor();
+ await page.evaluate(()=>{
+  const thread=document.querySelector('.chat-thread');
+  window.reusedReply=document.querySelector('.agent-live');
+  window.reusedExecution=document.querySelector('.execution-details[open]');
+  thread.scrollTop=thread.scrollHeight;
+  // Reproduce a viewport reset after the final DOM update, separately from streaming.
+  const observer=new MutationObserver(()=>{
+   observer.disconnect();
+   requestAnimationFrame(()=>{thread.scrollTop=0;window.didResetAfterCompletion=true;});
+  });
+  observer.observe(window.reusedReply,{attributes:true,attributeFilter:['data-completed-task']});
+ });
  await page.evaluate(text=>window.replyFixture.end(text),final);
  await live.waitFor({state:'detached'});
+ await page.waitForFunction(()=>{
+  const thread=document.querySelector('.chat-thread');
+  return window.didResetAfterCompletion&&thread.scrollHeight-thread.clientHeight-thread.scrollTop<=2;
+ });
+ assert.deepEqual(await page.evaluate(()=>{
+  const thread=document.querySelector('.chat-thread'),details=window.reusedExecution;
+  return [details.isConnected,details.open,thread.scrollHeight-thread.clientHeight-thread.scrollTop<=2];
+ }),[true,true,true],'completion must preserve the open execution panel and the latest message');
  const completed=page.locator('.chat-bubble.assistant').last();
  assert.equal(await completed.locator('script,svg,img,a').count(),0);
  assert.equal(await page.evaluate(()=>window.markdownPwned),undefined);
@@ -441,6 +463,19 @@ try{
  await page.reload();await waitChat(page);
  await page.getByRole('heading',{name:'实时营养表'}).waitFor();
  assert.equal(await page.locator('.chat-bubble.assistant').last().locator('.markdown-table th').count(),6);
+ await send('检查任务结束时不要拉走正在看的旧消息');
+ const longReply=('这是一段用于校验结束位置的合成回复。'.repeat(30)+'\n\n').repeat(3);
+ await page.evaluate(text=>window.replyFixture.delta(text),longReply);
+ await live.getByText(/用于校验结束位置/).first().waitFor();
+ const historyTop=await page.evaluate(()=>{
+  const thread=document.querySelector('.chat-thread');
+  thread.scrollTop=60;
+  return thread.scrollTop;
+ });
+ assert.equal(historyTop,60);
+ await page.evaluate(text=>window.replyFixture.end(text),longReply);
+ await live.waitFor({state:'detached'});
+ assert.equal(await page.locator('.chat-thread').evaluate(el=>el.scrollTop),historyTop);
  await page.goto(origin+'/');
  await page.evaluate(async()=>{
   const {readState,saveState}=await import('/health/storage.mjs'),health=await readState();
@@ -459,7 +494,7 @@ try{
  await page.locator('#txNote').waitFor({state:'detached'});
  assert.equal(await page.evaluate(({STORAGE_KEY})=>JSON.parse(localStorage.getItem(STORAGE_KEY)).transactions.find(row=>row.id==='summary-2').note,{STORAGE_KEY}),handwritten);
  await context.close();
- console.log('PASS streamed Markdown keeps DOM and scroll, resumes after reload, renders restored archive, blocks injection, and saves full notes with visible purchase details');
+ console.log('PASS Markdown and open execution details preserve the viewport at completion, with reload and archive recovery, safe rendering and finance note regression');
  const photoContext=await createContext(390,'light'),photoPage=await photoContext.newPage();
  const photoRequests=[];
  await photoContext.route('https://api.openai.com/v1/responses',async route=>{

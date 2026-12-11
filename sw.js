@@ -1,4 +1,4 @@
-const SW_VERSION = '103';
+const SW_VERSION = '104';
 const scope = self.registration.scope;
 const prefix = 'airplane-shell:' + new URL(scope).pathname + ':';
 const CACHE = prefix + SW_VERSION;

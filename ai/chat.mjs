@@ -57,12 +57,25 @@ const transcript=$('.chat-transcript'),thread=$('.chat-thread'),review=$('.chat-
 const photoResults=$('[data-photo-results]');
 const composer=$('.chat-composer'),send=composer.querySelector('[type=submit]');
 const composerOptions=$('[data-composer-options]'),attachmentTray=$('[data-attachment-tray]');
-function keepThreadScroll(change){
+let scrollRevision=0;
+function keepThreadScroll(change,settle=false){
  const top=thread.scrollTop,follow=thread.scrollHeight-top-thread.clientHeight<48;
  const result=change();
- thread.scrollTop=follow?thread.scrollHeight:top;
+ const restore=()=>{thread.scrollTop=follow?thread.scrollHeight:top;};
+ restore();
+ if(settle){
+  // Mobile browsers can adjust the scroll container after finishing layout.
+  // Correct a late reset to the top only if the reader has not interacted.
+  const revision=++scrollRevision;
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{
+   if(revision===scrollRevision&&thread.scrollTop<=1&&
+    Math.min(follow?thread.scrollHeight:top,thread.scrollHeight-thread.clientHeight)>1)restore();
+  }));
+ }
  return result;
 }
+for(const event of ['pointerdown','touchmove','wheel','keydown'])
+ thread.addEventListener(event,()=>{scrollRevision++;},{passive:true});
 const shell=composer.closest('.assistant-shell'),textbox=composer.elements.text,viewport=window.visualViewport;
 let fullHeight=window.innerHeight,layoutWidth=window.innerWidth,viewportFrame=0;
 function fitComposerViewport(){
@@ -387,7 +400,7 @@ function messageNode(role,text){
  row.append(mark,body);
  return row;
 }
-function bubble(role,text,source,healthActionId,preserveScroll=false,agentUndo=[],media,taskId,preview){
+function bubble(role,text,source,healthActionId,preserveScroll=false,agentUndo=[],media,taskId,preview,executionPanel){
  const scroll=thread.scrollTop;
  const follow=thread.scrollHeight-scroll-thread.clientHeight<48;
  const node=preview?.isConnected?preview:messageNode(role,text);
@@ -413,9 +426,15 @@ function bubble(role,text,source,healthActionId,preserveScroll=false,agentUndo=[
  if(taskId)node.dataset.completedTask=taskId;
  if(taskId||typeof source?.label==='string'&&typeof source.text==='string'){
   const details=document.createElement('details'),title=document.createElement('summary'),body=document.createElement('pre');
-  const panel=taskId?executionDetails(journal,taskId):details;
+  const reuse=taskId&&executionPanel?.parentNode===transcript;
+  const panel=taskId?(reuse?executionPanel:executionDetails(journal,taskId,'执行详情',keepThreadScroll)):details;
   if(!taskId){details.className='chat-source';title.textContent=source.label;body.textContent=source.text;details.append(title,body);}
-  insert(panel);
+  if(reuse){
+   panel.dataset.completedDetail=taskId;
+   delete panel.dataset.pendingTask;
+   panel.querySelector('summary').textContent='执行详情';
+   if(panel.open)void panel.ontoggle();
+  }else insert(panel);
   if(agentUndo.length){
    const actions=document.createElement('div');actions.className='chat-actions';
    for(const token of agentUndo){
@@ -548,13 +567,14 @@ function showPending(){
  if(!pending)return;
  if(pending.partial)bubble('assistant',pending.partial).dataset.pendingReply='';
  if(pending.request?.native){
-  const details=executionDetails(journal,pending.id,'上次执行详情');
+  const details=executionDetails(journal,pending.id,'上次执行详情',keepThreadScroll);
   details.dataset.pendingTask=pending.id;
   transcript.insertBefore(details,transcript.querySelector('[data-queued-job]'));
  }
  tell(pending.partial?'上次回复中断，已保留收到的部分。':'上次消息已保留，可以重试。');
 }
 function renderThread(previousPhotos){
+ scrollRevision++;
  nativeUi?.checkpoint();
  keyFix.hidden=true;
  const current=book.current;
@@ -1528,7 +1548,7 @@ if(nativeAgentEnabled){
   steerLabel:$('[data-agent-steer]'),transcript,thread,messageNode,context:updateContext,trace,status:text=>keepThreadScroll(()=>{keyFix.hidden=true;tell(text);}),onError:report,
   onQueue:jobs=>{renderQueue(jobs);if(jobs.length)tell('等待处理 '+jobs.length+' 条消息');},
   onUser:label=>{start.hidden=true;bubble('user',label,null,null,true);syncThreads();refreshWriteStatus();},
-  onFinal:(reply,source,undo,media,taskId,preview)=>{bubble('assistant',reply,source,null,true,undo,media,taskId,preview);syncThreads();updateContext();},
+  onFinal:(reply,source,undo,media,taskId,preview,panel)=>{bubble('assistant',reply,source,null,true,undo,media,taskId,preview,panel);syncThreads();updateContext();},
   resetPhoto,keepThreadScroll});
  void nativeUi.restore();
 }
