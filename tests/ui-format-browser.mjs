@@ -273,6 +273,10 @@ try{
  await waitingPage.evaluate(()=>resizeKeyboardViewport(285,72));
  await waitingPage.locator('.assistant-keyboard').waitFor();
  await waitingThread.evaluate(el=>{el.scrollTop=el.scrollHeight;});
+ await waitingTextbox.evaluate(el=>el.addEventListener('blur',()=>{
+  // The mobile viewport can reset while the keyboard closes, before submit.
+  document.querySelector('.chat-thread').scrollTop=0;
+ },{once:true}));
  await waitingPage.getByRole('button',{name:'发送',exact:true}).click();
  await waitingPage.evaluate(()=>resizeKeyboardViewport(null));
  await waitingPage.waitForFunction(()=>window.waitingRequests===1);
@@ -289,8 +293,39 @@ try{
  await waitingPage.clock.fastForward(61000);
  await waitingPage.getByText('等待 OpenAI 开始回复超时。原消息仍在，可以重试。',{exact:true}).waitFor();
  assert.ok(Math.abs(await waitingThread.evaluate(el=>el.scrollTop)-earlier)<=1,'timeout interrupted reading older messages');
+ await waitingPage.evaluate(()=>{
+  let hidden=false;
+  Object.defineProperty(document,'hidden',{configurable:true,get:()=>hidden});
+  window.changeTestVisibility=value=>{hidden=value;document.dispatchEvent(new Event('visibilitychange'));};
+ });
+ await waitingThread.evaluate(el=>{el.scrollTop=96;});
+ await waitingPage.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+ await waitingPage.evaluate(()=>{
+  changeTestVisibility(true);
+  document.querySelector('.chat-thread').scrollTop=0;
+  changeTestVisibility(false);
+ });
+ await waitingPage.waitForFunction(()=>Math.abs(document.querySelector('.chat-thread').scrollTop-96)<=1,null,{timeout:2000});
+ await waitingThread.evaluate(el=>{el.scrollTop=el.scrollHeight;});
+ await waitingPage.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+ await waitingPage.evaluate(()=>{
+  changeTestVisibility(true);
+  const thread=document.querySelector('.chat-thread');
+  thread.scrollTop=0;
+  // Resume can finish its viewport layout a frame after visibility changes.
+  requestAnimationFrame(()=>{thread.scrollTop=0;window.didResetOnResume=true;});
+  changeTestVisibility(false);
+ });
+ await waitingPage.waitForFunction(()=>{
+  const thread=document.querySelector('.chat-thread');
+  return window.didResetOnResume&&thread.scrollHeight-thread.clientHeight-thread.scrollTop<=2;
+ },null,{timeout:2000});
+ await waitingThread.evaluate(el=>{el.scrollTop=124;});
+ await waitingPage.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+ await waitingPage.reload();await waitChat(waitingPage);
+ await waitingPage.waitForFunction(()=>Math.abs(document.querySelector('.chat-thread').scrollTop-124)<=1,null,{timeout:2000});
  await waitingContext.close();
- console.log('PASS waiting without response and retry keep the latest message visible; timeout respects manual scroll');
+ console.log('PASS send after keyboard reset, waiting and retry keep the latest message visible; background return and reload restore the reading position');
 
  const recovery=await createContext(390,'dark'),recoveryPage=await recovery.newPage();
  await recovery.addInitScript(()=>{

@@ -33,7 +33,7 @@ async function attachmentInputs(imageFiles,reportFiles){
 }
 
 export function mountAgentChat({book,journal,workspace,composer,review,stop,retry,replyRetry,steerLabel,transcript,thread,context,trace,
- status,onUser,onFinal,onError,onQueue,resetPhoto,keepThreadScroll,messageNode}){
+ status,onUser,onFinal,onError,onQueue,onSubmitted,resetPhoto,keepThreadScroll,messageNode}){
  const steer=steerLabel.querySelector('input'),tools=createAgentTools(workspace,{book,journal,authorized:run=>run.allowRead});
  let current=null,submitting=false,restoring=false,restoredAttachments=[],attachmentRevision=0;
  const active=ticket=>book.current?.id===ticket.threadId;
@@ -383,7 +383,8 @@ export function mountAgentChat({book,journal,workspace,composer,review,stop,retr
     book.enqueueAgent({id,label,messageId:id,date,attachmentGroup:group});
     showQueue();
    }
-   composer.elements.text.value='';persistDraft();resetPhoto();await clearDraftAttachments();
+   composer.elements.text.value='';persistDraft();resetPhoto();onSubmitted();
+   await clearDraftAttachments();
    void next();
   }catch(error){onError(error);}
   finally{submitting=false;}

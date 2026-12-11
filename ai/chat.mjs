@@ -57,25 +57,75 @@ const transcript=$('.chat-transcript'),thread=$('.chat-thread'),review=$('.chat-
 const photoResults=$('[data-photo-results]');
 const composer=$('.chat-composer'),send=composer.querySelector('[type=submit]');
 const composerOptions=$('[data-composer-options]'),attachmentTray=$('[data-attachment-tray]');
-let scrollRevision=0;
-function keepThreadScroll(change,settle=false){
- const top=thread.scrollTop,follow=thread.scrollHeight-top-thread.clientHeight<48;
- const result=change();
- const restore=()=>{thread.scrollTop=follow?thread.scrollHeight:top;};
- restore();
+const chatPositionKey='airplane-ai-chat-position-v1';
+let scrollRevision=0,visiblePosition=null,parkedPosition=null,pageParked=false;
+
+function threadPosition(){
+ const top=Math.max(0,thread.scrollTop);
+ return {id:book.current?.id??null,top,follow:thread.scrollHeight-top-thread.clientHeight<48};
+}
+function rememberVisiblePosition(){
+ if(!pageParked&&!document.hidden)visiblePosition=threadPosition();
+}
+function restoreThreadPosition(position,settle=false){
+ if(position.id!==(book.current?.id??null))return;
+ const target=()=>{
+  const end=Math.max(0,thread.scrollHeight-thread.clientHeight);
+  return position.follow?end:Math.min(position.top,end);
+ };
+ thread.scrollTop=target();
+ rememberVisiblePosition();
  if(settle){
-  // Mobile browsers can adjust the scroll container after finishing layout.
-  // Correct a late reset to the top only if the reader has not interacted.
+  // Mobile browsers can reset the scroll container after the new layout.
+  // Repair a late reset to the top only before the next reader interaction.
   const revision=++scrollRevision;
   requestAnimationFrame(()=>requestAnimationFrame(()=>{
-   if(revision===scrollRevision&&thread.scrollTop<=1&&
-    Math.min(follow?thread.scrollHeight:top,thread.scrollHeight-thread.clientHeight)>1)restore();
+   if(revision===scrollRevision&&!pageParked&&position.id===(book.current?.id??null)&&thread.scrollTop<=1&&target()>1){
+    thread.scrollTop=target();
+    rememberVisiblePosition();
+   }
   }));
  }
+}
+function keepThreadScroll(change,settle=false){
+ const position=threadPosition();
+ const result=change();
+ restoreThreadPosition(position,settle);
  return result;
 }
+function followSentMessage(){
+ restoreThreadPosition({...threadPosition(),follow:true},true);
+}
+function parkThreadScroll(){
+ if(pageParked)return;
+ pageParked=true;
+ scrollRevision++;
+ const current=threadPosition();
+ parkedPosition=visiblePosition?.id===current.id?visiblePosition:current;
+ if(parkedPosition.id){
+  try{workspace.finance.setItem(chatPositionKey,JSON.stringify(parkedPosition));}catch{}
+ }
+}
+function resumeThreadScroll(){
+ if(document.hidden||!pageParked)return;
+ pageParked=false;
+ if(parkedPosition)restoreThreadPosition(parkedPosition,true);
+ parkedPosition=null;
+}
+function restoreSavedThreadScroll(){
+ const id=book.current?.id;
+ if(!id)return;
+ try{
+  const saved=JSON.parse(workspace.finance.getItem(chatPositionKey)??'null');
+  if(saved?.id===id&&Number.isFinite(saved.top)&&saved.top>=0&&typeof saved.follow==='boolean')restoreThreadPosition(saved,true);
+ }catch{}
+}
+thread.addEventListener('scroll',rememberVisiblePosition,{passive:true});
 for(const event of ['pointerdown','touchmove','wheel','keydown'])
  thread.addEventListener(event,()=>{scrollRevision++;},{passive:true});
+document.addEventListener('visibilitychange',()=>document.hidden?parkThreadScroll():resumeThreadScroll());
+window.addEventListener('pagehide',parkThreadScroll);
+window.addEventListener('pageshow',resumeThreadScroll);
 const shell=composer.closest('.assistant-shell'),textbox=composer.elements.text,viewport=window.visualViewport;
 let fullHeight=window.innerHeight,layoutWidth=window.innerWidth,viewportFrame=0;
 function fitComposerViewport(){
@@ -598,6 +648,7 @@ function renderThread(previousPhotos){
 const refreshMemory=mountMemorySettings($('#assistant-memory'),workspace.memory,updateContext);
 const refreshAgent=mountAgentSettings($('#assistant-agent'),workspace,refreshMemory);
 renderThread();
+restoreSavedThreadScroll();
 newChat.onclick=()=>{
  try{book.start();openHistory(false);tell('');renderThread();}
  catch(err){report(err);}
@@ -1549,6 +1600,6 @@ if(nativeAgentEnabled){
   onQueue:jobs=>{renderQueue(jobs);if(jobs.length)tell('等待处理 '+jobs.length+' 条消息');},
   onUser:label=>{start.hidden=true;bubble('user',label,null,null,true);syncThreads();refreshWriteStatus();},
   onFinal:(reply,source,undo,media,taskId,preview,panel)=>{bubble('assistant',reply,source,null,true,undo,media,taskId,preview,panel);syncThreads();updateContext();},
-  resetPhoto,keepThreadScroll});
+  onSubmitted:followSentMessage,resetPhoto,keepThreadScroll});
  void nativeUi.restore();
 }
